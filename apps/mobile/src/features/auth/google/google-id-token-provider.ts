@@ -17,7 +17,12 @@ import {
  * native clients exist — an iOS and an Android OAuth client ID plus the module that
  * exchanges them — this file grows its own configured client ID, and `available` starts
  * answering from it exactly as the web one does. Until then it reports `false`, and the
- * sign-in screen renders nothing.
+ * sign-in screen renders nothing: no container for a control, no control of its own.
+ *
+ * Nothing here draws a sign-in control. The screen draws one only for a platform without
+ * `mountControl`, and it does so only when `available` said yes, which this file never
+ * says — that is what keeps the absence rule true by construction rather than by a check
+ * in the screen.
  *
  * `google-id-token-provider.web.ts` is resolved instead of this file on web.
  */

@@ -67,6 +67,10 @@ function fakeIdentityServices(options: {
             );
           });
         },
+        // The prompt path never draws a button. These two exist only because the slice is
+        // one interface for both paths, so the fake has to be a fake of all of it.
+        renderButton() {},
+        cancel() {},
       },
     },
   };

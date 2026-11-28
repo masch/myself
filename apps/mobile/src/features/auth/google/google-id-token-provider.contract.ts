@@ -9,10 +9,19 @@
  * `deep-links.ts`/`deep-links.web.ts` and
  * `request-credentials.ts`/`request-credentials.web.ts` already split.
  *
- * `available` is the whole gate for the button (S4): a platform whose own client ID is not
- * configured reports `false`, and the sign-in screen renders no control at all. Nothing
- * else may decide it — not a build flag, not the platform, not a feature toggle — because
- * a button that cannot complete is worse than no button.
+ * `available` is the whole gate for the entry point (S4): a platform whose own client ID is
+ * not configured reports `false`, and the sign-in screen renders no control at all.
+ * Nothing else may decide it — not a build flag, not the platform, not a feature toggle —
+ * because a button that cannot complete is worse than no button.
+ *
+ * There are two entry points, and `available` gates both. A platform that can only produce
+ * a token when the person presses something of ours is `requestIdToken()`: the screen draws
+ * its own control and awaits the promise. A platform whose sign-in is a control the
+ * platform itself draws — the browser, where Google Identity Services renders the button —
+ * also offers {@link GoogleIdTokenProvider.mountControl}, and the screen then only
+ * reserves a container and never renders a control of its own beside it. Neither entry
+ * point may depend on the other: whichever the platform offers has to be able to complete a
+ * sign-in on its own, or the screen would be rendering a dead control again.
  */
 export interface GoogleIdTokenProvider {
   /** True only when this platform can actually produce an ID token right now. */
@@ -25,6 +34,51 @@ export interface GoogleIdTokenProvider {
    * show it, or when this platform has no way to produce one.
    */
   requestIdToken(): Promise<string>;
+  /**
+   * Draws this platform's own sign-in control into `container`.
+   *
+   * Present only where the platform *is* the entry point — on the web, Google Identity
+   * Services draws the "Continue with Google" button, and its credential arrives in the
+   * callback `initialize` registered. Absent everywhere the token comes from
+   * {@link GoogleIdTokenProvider.requestIdToken} instead; the screen then renders its own
+   * control. Present means the rendered control is the entry point, and the screen draws
+   * none of its own beside it.
+   *
+   * The container is opaque here on purpose: the screen reserves it, and only the platform
+   * that draws into it knows what it is. It may be empty on a platform's first pass — the
+   * screen fills it through a ref — so a port that is given nothing to draw into draws
+   * nothing.
+   *
+   * Returns the disposer. It must remove everything it drew and drop the credential
+   * callback, so nothing outlives the screen that reserved the container.
+   */
+  mountControl?(
+    container: GoogleControlContainer,
+    handlers: GoogleSignInControlHandlers,
+  ): () => void;
+}
+
+/**
+ * The place a platform that draws its own control is given to draw into.
+ *
+ * Deliberately untyped: the sign-in screen owns the place, and the only code that
+ * interprets it is the platform half that draws there. Typing it as a DOM element here
+ * would put the browser's DOM in the contract every target has to satisfy.
+ */
+export type GoogleControlContainer = unknown;
+
+/**
+ * What a rendered control reports, in this app's words.
+ *
+ * The control is Google's, but everything after it is ours: the token goes through the same
+ * exchange a password does, and a control that produced no token reaches the same error
+ * element as any other refused sign-in (S4, S8).
+ */
+export interface GoogleSignInControlHandlers {
+  /** The ID token Google produced for a person who used the control it drew. */
+  onCredential(idToken: string): void;
+  /** The control could not produce a token, and `error` is what a person reads. */
+  onRefusal(error: GoogleSignInError): void;
 }
 
 /**

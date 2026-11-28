@@ -12,7 +12,9 @@ import {
 } from "@/infrastructure/auth/session-service";
 import {
   GoogleSignInError,
+  type GoogleControlContainer,
   type GoogleIdTokenProvider,
+  type GoogleSignInControlHandlers,
 } from "@/features/auth/google/google-id-token-provider.contract";
 import { AuthField } from "../auth-field";
 
@@ -24,7 +26,9 @@ import { AuthField } from "../auth-field";
  * disappears on the first keystroke, so it cannot be the accessible name — the submit
  * control itself (a `role="button"` carrying the action's label, not a string the page
  * title already satisfies), and no Google button, because S8's federated path has no
- * native module or client IDs here. Behaviour is driven through the hook harness, because
+ * native module or client IDs here (where a platform does draw the control itself, what
+ * the screen reserves is the container for it, never a press of ours). Behaviour is driven
+ * through the hook harness, because
  * a static render never runs an event handler: a sign-in the service rejects has to reach
  * the error element.
  */
@@ -324,6 +328,204 @@ describe("sign-in screen and the Google control (S4)", () => {
     expect(signIns).toEqual([]);
     expect(provider.requests()).toBe(0);
     expect(sessionUsers.at(-1)).toBeNull();
+  });
+});
+
+/**
+ * The control Google draws (S4).
+ *
+ * On the web the entry point cannot be our own press: `prompt()` is One Tap, which only
+ * appears when the browser already has a Google session and stays away after a dismissal,
+ * so a person without one would have no way in. The screen therefore reserves a container
+ * and the port draws Google's button into it; the token that comes back is the same token,
+ * exchanged through the same `signIn`.
+ *
+ * The container is asserted in the static markup and the wiring through the harness. The
+ * harness has no DOM, so the element the screen's ref fills is an empty slot there — what
+ * is asserted is that the screen offers exactly one mount point, never re-offers it on a
+ * re-render, and hands the credential or the refusal straight to the screen's exchange.
+ */
+
+/** A port that draws the entry point itself, as the browser's does. */
+function renderingGoogleProvider(
+  overrides: Partial<GoogleIdTokenProvider> = {},
+): GoogleIdTokenProvider & {
+  mounts: () => number;
+  disposes: () => number;
+  requests: () => number;
+  containers: () => GoogleControlContainer[];
+  produceCredential: (idToken: string) => void;
+  refuse: (error: GoogleSignInError) => void;
+} {
+  let mounts = 0;
+  let disposes = 0;
+  let requests = 0;
+  const containers: GoogleControlContainer[] = [];
+  let handlers: GoogleSignInControlHandlers | undefined;
+
+  return {
+    available: true,
+
+    async requestIdToken() {
+      requests += 1;
+      return GOOGLE_ID_TOKEN;
+    },
+
+    mountControl(
+      container: GoogleControlContainer,
+      next: GoogleSignInControlHandlers,
+    ) {
+      mounts += 1;
+      containers.push(container);
+      handlers = next;
+      return () => {
+        disposes += 1;
+      };
+    },
+
+    ...overrides,
+
+    mounts: () => mounts,
+    disposes: () => disposes,
+    requests: () => requests,
+    containers: () => containers,
+    produceCredential(idToken) {
+      handlers?.onCredential(idToken);
+    },
+    refuse(error) {
+      handlers?.onRefusal(error);
+    },
+  };
+}
+
+describe("sign-in screen and the control Google draws (S4)", () => {
+  it("reserves the container Google draws into instead of a button of its own", () => {
+    const html = renderToString(
+      <SessionProvider service={unusedService}>
+        <SignInScreen googleProvider={renderingGoogleProvider()} />
+      </SessionProvider>,
+    );
+
+    // The place the port draws into, and no control of ours beside it: our "Continue with
+    // Google" button cannot be the entry point on a platform that draws its own.
+    expect(html).toContain('data-testid="google-sign-in-control"');
+    expect(buttonLabels(html)).toEqual(["Sign in"]);
+  });
+
+  it("reserves no container when the platform cannot complete a Google sign-in", () => {
+    const html = renderToString(
+      <SessionProvider service={unusedService}>
+        <SignInScreen
+          googleProvider={renderingGoogleProvider({ available: false })}
+        />
+      </SessionProvider>,
+    );
+
+    // `available` is still the whole gate: no client ID, no container, no button.
+    expect(html).not.toContain("google-sign-in-control");
+    expect(html).not.toContain("Google");
+    expect(buttonLabels(html)).toEqual(["Sign in"]);
+  });
+
+  it("offers the control one mount point and never draws it again on a re-render", async () => {
+    const provider = renderingGoogleProvider();
+    const harness = createHookHarness();
+    harness.render(
+      <SessionProvider service={unusedService}>
+        <SignInScreen googleProvider={provider} />
+      </SessionProvider>,
+    );
+    await harness.flush();
+
+    expect(provider.mounts()).toBe(1);
+    expect(provider.containers()).toHaveLength(1);
+
+    fillField(harness, "Email address", "myself@example.com");
+    await harness.flush();
+
+    // A keystroke re-renders the screen; Google's button is not drawn a second time.
+    expect(provider.mounts()).toBe(1);
+  });
+
+  it("signs the person in with the token the control produces, with no press of ours", async () => {
+    const provider = renderingGoogleProvider();
+    const signIns: SignInInput[] = [];
+    const service: SessionService = {
+      ...unusedService,
+      async signIn(input) {
+        signIns.push(input);
+        return SESSION_USER;
+      },
+    };
+
+    sessionUsers = [];
+    const harness = createHookHarness();
+    harness.render(
+      <SessionProvider service={service}>
+        <SessionProbe />
+        <SignInScreen googleProvider={provider} />
+      </SessionProvider>,
+    );
+    await harness.flush();
+
+    // What a person does is press the button Google drew; Google answers on the callback
+    // the port registered, and everything after it is the exchange the email form uses.
+    provider.produceCredential(GOOGLE_ID_TOKEN);
+    await harness.flush();
+
+    expect(signIns).toEqual([{ idToken: GOOGLE_ID_TOKEN }]);
+    expect(sessionUsers.at(-1)).toEqual(SESSION_USER);
+    // The token came from the rendered control, never from the One Tap request.
+    expect(provider.requests()).toBe(0);
+    // And the session the exchange established did not redraw Google's button.
+    expect(provider.mounts()).toBe(1);
+  });
+
+  it("shows the port's refusal from the control and signs nobody in", async () => {
+    const refusal = new GoogleSignInError(
+      "Google sign-in could not be loaded. Check your connection and try again.",
+    );
+    const provider = renderingGoogleProvider();
+    const signIns: SignInInput[] = [];
+    const service: SessionService = {
+      ...unusedService,
+      async signIn(input) {
+        signIns.push(input);
+        return SESSION_USER;
+      },
+    };
+
+    sessionUsers = [];
+    const harness = createHookHarness();
+    harness.render(
+      <SessionProvider service={service}>
+        <SessionProbe />
+        <SignInScreen googleProvider={provider} />
+      </SessionProvider>,
+    );
+    await harness.flush();
+
+    provider.refuse(refusal);
+    await harness.flush();
+
+    expect(errorElement(harness)).toBe(refusal.message);
+    expect(signIns).toEqual([]);
+    expect(sessionUsers.at(-1)).toBeNull();
+  });
+
+  it("removes the control it drew when the screen goes away", async () => {
+    const provider = renderingGoogleProvider();
+    const harness = createHookHarness();
+    harness.render(
+      <SessionProvider service={unusedService}>
+        <SignInScreen googleProvider={provider} />
+      </SessionProvider>,
+    );
+    await harness.flush();
+
+    harness.unmount();
+
+    expect(provider.disposes()).toBe(1);
   });
 });
 

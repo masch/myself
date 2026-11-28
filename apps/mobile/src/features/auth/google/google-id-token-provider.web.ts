@@ -4,7 +4,9 @@ import {
   GOOGLE_SIGN_IN_NOT_CONFIGURED,
   GoogleSignInError,
   isGoogleClientIdConfigured,
+  type GoogleControlContainer,
   type GoogleIdTokenProvider,
+  type GoogleSignInControlHandlers,
 } from "./google-id-token-provider.contract";
 
 /**
@@ -16,9 +18,15 @@ import {
  * the page directly, so nothing here redirects, nothing here needs the API's cookie dance,
  * and the token reaches the existing auth client exactly as a password does.
  *
- * What this file owns: loading Google's script, asking it to prompt, and refusing in words
- * a person can read when it cannot. It does not verify the token — the server does — and
- * it never touches the session.
+ * The entry point is the button Google draws, not a prompt: `accounts.id.prompt()` is One
+ * Tap, which only appears when the browser already has a Google session and stays away
+ * after a dismissal, so a person with no Google session would have no way in.
+ * `accounts.id.renderButton(parent, options)` is Google's documented sign-in path, and the
+ * credential still arrives in the callback `initialize` registered.
+ *
+ * What this file owns: loading Google's script, drawing that button into the container the
+ * screen reserved, and refusing in words a person can read when it cannot. It does not
+ * verify the token — the server does — and it never touches the session.
  *
  * The bundler resolves this file for a web build and `google-id-token-provider.ts`
  * (which reports `available: false`) everywhere else.
@@ -49,6 +57,35 @@ export interface GisPromptMoment {
   isDismissedMoment?(): boolean;
 }
 
+/**
+ * The button Google draws, in this app's words and shape.
+ *
+ * `continue_with` is the text that matches what this screen used to say — "Continue with
+ * Google" — and `outline` is the theme that sits on the app's dark background without the
+ * blue fill competing with the primary action, which is still the email form.
+ */
+export const GOOGLE_SIGN_IN_BUTTON_OPTIONS = {
+  type: "standard",
+  theme: "outline",
+  size: "large",
+  text: "continue_with",
+  shape: "rectangular",
+} as const;
+
+/** The `GsiButtonConfiguration` fields this port sets. */
+export type GoogleSignInButtonOptions = typeof GOOGLE_SIGN_IN_BUTTON_OPTIONS;
+
+/**
+ * The part of an element Google's button needs: somewhere to put the button it draws.
+ *
+ * Structural rather than `HTMLElement`, so the container stays opaque in the contract and
+ * the tests can hand over something that behaves the same without a DOM.
+ */
+export interface GoogleButtonParent {
+  appendChild(node: unknown): unknown;
+  replaceChildren(): void;
+}
+
 /** The slice of `google.accounts.id` this port uses. Exported for the tests. */
 export interface GoogleIdentityServices {
   accounts: {
@@ -58,16 +95,49 @@ export interface GoogleIdentityServices {
         callback: (response: GisCredentialResponse) => void;
       }): void;
       prompt(listener?: (moment: GisPromptMoment) => void): void;
+      /** Draws Google's own "Continue with Google" button into `parent`. */
+      renderButton(
+        parent: GoogleButtonParent,
+        options: GoogleSignInButtonOptions,
+      ): void;
+      /** Hides a One Tap prompt this page opened. */
+      cancel?(): void;
     };
   };
 }
 
 /**
- * The in-flight load, shared by every press.
+ * Google's button container, when the screen has handed over something it can draw into.
  *
- * One script element, one promise: a second press while the first is still loading joins
- * the load instead of appending a second `<script>`. A failed load is forgotten so the
- * next press can retry.
+ * The screen reserves the container with a ref, so its first pass can arrive before the
+ * element exists; that is "nothing to draw into", not an error.
+ */
+function drawableParent(
+  container: GoogleControlContainer,
+): GoogleButtonParent | undefined {
+  if (typeof container !== "object" || container === null) return undefined;
+  const candidate = container as Partial<GoogleButtonParent>;
+  if (typeof candidate.appendChild !== "function") return undefined;
+  if (typeof candidate.replaceChildren !== "function") return undefined;
+  return candidate as GoogleButtonParent;
+}
+
+/** The ID token in one credential response, when Google reported one. */
+function readCredential(
+  response: GisCredentialResponse | undefined,
+): string | undefined {
+  const credential = response?.credential;
+  if (typeof credential !== "string" || credential.length === 0)
+    return undefined;
+  return credential;
+}
+
+/**
+ * The in-flight load, shared by every caller.
+ *
+ * One script element, one promise: a press while the first load is still running joins it
+ * instead of appending a second `<script>`, and so does the container the rendered control
+ * is drawn into. A failed load is forgotten so the next caller can retry.
  */
 let loading: Promise<GoogleIdentityServices> | null = null;
 
@@ -149,8 +219,8 @@ export function requestIdTokenWith(
     gis.accounts.id.initialize({
       client_id: clientId,
       callback: (response) => {
-        const credential = response?.credential;
-        if (typeof credential === "string" && credential.length > 0) {
+        const credential = readCredential(response);
+        if (credential) {
           settle(() => resolve(credential));
           return;
         }
@@ -182,6 +252,63 @@ async function requestIdTokenFromGoogle(clientId: string): Promise<string> {
 }
 
 /**
+ * Draws Google's own button into `container` and reports the credential it produces (S4).
+ *
+ * This is the entry point One Tap cannot be. `requestIdTokenWith` settles a promise that
+ * only a prompt made visible can complete, and Google shows that prompt only to a browser
+ * that already has a Google session — after a dismissal it stops showing it at all, so a
+ * person with none would sit on a screen with no way in. `renderButton` is the documented
+ * sign-in path, and the credential it produces arrives in the callback `initialize`
+ * registered, which is the same place the prompt path gets its token, so the token itself
+ * is unchanged.
+ *
+ * `prompt()` stays, as the hint it is: One Tap for a person who is already signed in to
+ * Google. Nothing depends on it, so it is called without a listener — a prompt that is not
+ * displayed, skipped, dismissed or silent is not a refusal, because the button is on
+ * screen and still works. The refusals that do keep their meaning belong to the prompt
+ * path, where the prompt *is* the entry point.
+ *
+ * The disposer removes the button, closes the hint and drops the callback: nothing Google
+ * drew outlives the screen, and a credential that arrives afterwards reaches nobody.
+ *
+ * Exported with its services and container as parameters, so all of that is provable
+ * without a browser.
+ */
+export function mountControlWith(
+  gis: GoogleIdentityServices,
+  clientId: string,
+  container: GoogleControlContainer,
+  handlers: GoogleSignInControlHandlers,
+): () => void {
+  const parent = drawableParent(container);
+  if (!parent) return () => {};
+
+  let disposed = false;
+
+  gis.accounts.id.initialize({
+    client_id: clientId,
+    callback: (response) => {
+      if (disposed) return;
+      const credential = readCredential(response);
+      if (credential) {
+        handlers.onCredential(credential);
+        return;
+      }
+      handlers.onRefusal(new GoogleSignInError(GOOGLE_SIGN_IN_CLOSED));
+    },
+  });
+
+  gis.accounts.id.renderButton(parent, GOOGLE_SIGN_IN_BUTTON_OPTIONS);
+  gis.accounts.id.prompt();
+
+  return () => {
+    disposed = true;
+    parent.replaceChildren();
+    gis.accounts.id.cancel?.();
+  };
+}
+
+/**
  * Builds the port for one client ID (S4).
  *
  * A factory rather than a hard-wired singleton, so the availability rule is testable
@@ -203,6 +330,55 @@ export function createGoogleIdTokenProvider(
         );
       }
       return requestIdTokenFromGoogle(configuredClientId);
+    },
+
+    mountControl(
+      container: GoogleControlContainer,
+      handlers: GoogleSignInControlHandlers,
+    ): () => void {
+      // The screen only reserves a container when `available` already said yes, so this is
+      // the same defensive answer `requestIdToken` gives: nothing is drawn, and the person
+      // reads why instead of an empty slot that would never fill.
+      if (!isGoogleClientIdConfigured(configuredClientId)) {
+        handlers.onRefusal(
+          new GoogleSignInError(GOOGLE_SIGN_IN_NOT_CONFIGURED),
+        );
+        return () => {};
+      }
+
+      let disposed = false;
+      let disposeControl: (() => void) | undefined;
+
+      // The load is shared with the prompt path (`loading`), so a second mount never appends
+      // a second `<script>`. A script that cannot be loaded reaches the person as a refusal
+      // instead of an empty slot: the control will never appear, and the email form next to
+      // it still works.
+      void loadGoogleIdentityServices().then(
+        (gis) => {
+          // The screen can be gone before the script arrives; then nothing is drawn at all.
+          if (disposed) return;
+          disposeControl = mountControlWith(
+            gis,
+            configuredClientId,
+            container,
+            handlers,
+          );
+        },
+        (error: unknown) => {
+          if (disposed) return;
+          handlers.onRefusal(
+            error instanceof GoogleSignInError
+              ? error
+              : new GoogleSignInError(GOOGLE_SIGN_IN_COULD_NOT_LOAD),
+          );
+        },
+      );
+
+      return () => {
+        disposed = true;
+        disposeControl?.();
+        disposeControl = undefined;
+      };
     },
   };
 }

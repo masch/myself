@@ -1,17 +1,19 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { AppButton, ScreenContainer, ThemedText } from "@/components";
 import { useSession } from "@/context/session-context";
 import {
   GoogleSignInError,
+  type GoogleControlContainer,
   type GoogleIdTokenProvider,
+  type GoogleSignInControlHandlers,
 } from "@/features/auth/google/google-id-token-provider.contract";
 import { googleIdTokenProvider } from "@/features/auth/google/google-id-token-provider";
 import {
   AuthenticationError,
   describeAuthFailure,
 } from "@/infrastructure/auth/session-service";
-import { colors, spacing } from "@/theme";
+import { colors, layout, spacing } from "@/theme";
 import { AuthField } from "./auth-field";
 import { AuthSwitchLink } from "./auth-switch-link";
 import { validateSignInForm, type AuthFormErrors } from "./validation";
@@ -19,14 +21,21 @@ import { validateSignInForm, type AuthFormErrors } from "./validation";
 /**
  * Email + password sign-in, plus Google where Google can actually complete (S4, S13).
  *
- * The Google control exists on the screen — between the submit button and the links — but
- * only renders when the platform's `GoogleIdTokenProvider` reports `available`, which is
- * driven by that platform's own client ID and nothing else. On native today that answer is
- * always `false` (no client ID, no module that mints an ID token), so this screen renders
- * exactly what it rendered before: no dead button. On web, a build with
- * `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` set renders it, and pressing it sends the token
+ * The Google entry point exists on the screen — between the submit button and the links —
+ * but only renders when the platform's `GoogleIdTokenProvider` reports `available`, which
+ * is driven by that platform's own client ID and nothing else. On native today that answer
+ * is always `false` (no client ID, no module that mints an ID token), so this screen
+ * renders exactly what it rendered before: no dead button. On web, a build with
+ * `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` set renders it, and the token it produces goes
  * through `signIn`, the same transition the email form uses — the exchange returns the
  * same `set-auth-token` header, so nothing about the session path is duplicated here.
+ *
+ * Which control that is depends on the platform, not on this screen. Where the port draws
+ * its own control (the browser, where Google Identity Services renders "Continue with
+ * Google"), the screen only reserves a container for it and draws nothing of its own: a
+ * press of ours cannot be the entry point there, because One Tap only appears for a
+ * browser that already has a Google session. Where the port has no control of its own, the
+ * screen renders one and awaits `requestIdToken()`.
  */
 export interface SignInScreenProps {
   /**
@@ -61,6 +70,11 @@ export function SignInScreen({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const [googleContainer, setGoogleContainer] =
+    useState<GoogleControlContainer | null>(null);
+
+  /** Whether this platform draws the entry point itself (the browser's). */
+  const drawsGoogleControl = typeof googleProvider.mountControl === "function";
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
@@ -85,25 +99,77 @@ export function SignInScreen({
   };
 
   /**
-   * Asks the platform for one ID token, then signs in with it through `signIn` (S4).
+   * Settles one Google sign-in (S4, S8).
    *
-   * A press that produces no token signs nobody in: the provider's refusal is shown in the
-   * same error element the email form uses, and the identity in the session is untouched.
+   * Both entry points end here: the token from the control the platform drew, or the token
+   * `requestIdToken()` asks for. A press that produces no token signs nobody in — the
+   * provider's refusal is shown in the same error element the email form uses, and the
+   * identity in the session is untouched.
    */
-  const handleGooglePress = async () => {
+  const settleGoogleSignIn = async (token: () => string | Promise<string>) => {
     if (isSubmitting || isGoogleSubmitting) return;
 
     setErrors({});
     setFormError(null);
     setIsGoogleSubmitting(true);
     try {
-      await signIn({ idToken: await googleProvider.requestIdToken() });
+      await signIn({ idToken: await token() });
     } catch (error) {
       setFormError(describeSignInFailure(error));
     } finally {
       setIsGoogleSubmitting(false);
     }
   };
+
+  const handleGooglePress = () =>
+    settleGoogleSignIn(() => googleProvider.requestIdToken());
+
+  /**
+   * The handlers the platform's own control calls back into.
+   *
+   * Held in a ref and refreshed after every render, so the mount effect below never depends
+   * on them: a keystroke or a submit re-renders this screen, and Google's button must not be
+   * drawn a second time because of it. The refresh is declared before the mount effect, so
+   * the very first mount already has the newest handlers.
+   */
+  const googleControlHandlers = useRef<GoogleSignInControlHandlers>({
+    onCredential: () => {},
+    onRefusal: () => {},
+  });
+  useEffect(() => {
+    googleControlHandlers.current = {
+      onCredential: (idToken) => void settleGoogleSignIn(() => idToken),
+      onRefusal: (error) => {
+        setFormError(describeSignInFailure(error));
+      },
+    };
+  });
+
+  /** The container's element, when it has one: the first pass can arrive before it does. */
+  const reserveGoogleContainer = useCallback(
+    (container: GoogleControlContainer | null) => {
+      setGoogleContainer(container);
+    },
+    [],
+  );
+
+  /**
+   * Draws the platform's own control into the container this screen reserved (S4).
+   *
+   * `available` gates it exactly as it gates the screen's own control, and the disposer the
+   * port returns is the effect's cleanup — so what Google drew leaves with this screen and
+   * is replaced, never stacked, if the container is ever offered again.
+   */
+  const mountGoogleControl = googleProvider.mountControl;
+  useEffect(() => {
+    if (!googleProvider.available || !mountGoogleControl) return;
+
+    return mountGoogleControl(googleContainer, {
+      onCredential: (idToken) =>
+        googleControlHandlers.current.onCredential(idToken),
+      onRefusal: (error) => googleControlHandlers.current.onRefusal(error),
+    });
+  }, [googleProvider.available, mountGoogleControl, googleContainer]);
 
   return (
     <ScreenContainer.Scroll>
@@ -158,11 +224,21 @@ export function SignInScreen({
       />
 
       {/*
-        Rendered only when this platform can actually complete a Google sign-in (S4).
-        `available` is the whole gate: nothing else about the platform may decide it, and
-        an unconfigured build renders nothing here at all.
+        The Google entry point (S4). `available` is the whole gate: an unconfigured build,
+        and every platform that cannot complete a Google sign-in, renders nothing here at
+        all. Where the platform draws the control itself the screen only reserves the
+        container for it — a press of ours would be a control that cannot complete, since
+        One Tap never appears for a browser with no Google session.
       */}
-      {googleProvider.available ? (
+      {googleProvider.available && drawsGoogleControl ? (
+        <View
+          ref={reserveGoogleContainer}
+          style={styles.googleControl}
+          testID="google-sign-in-control"
+        />
+      ) : null}
+
+      {googleProvider.available && !drawsGoogleControl ? (
         <AppButton
           title={isGoogleSubmitting ? "Connecting…" : "Continue with Google"}
           variant="secondary"
@@ -195,5 +271,15 @@ const styles = StyleSheet.create({
   header: {
     gap: spacing.xs,
     marginBottom: spacing.sm,
+  },
+  /**
+   * Where Google's button is drawn. It has to hold the height Google's button will take, so
+   * the form does not jump when the script arrives; nothing is rendered into it while the
+   * build has no client ID, because the container itself is behind `available`.
+   */
+  googleControl: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: layout.minInteractiveTarget,
   },
 });
