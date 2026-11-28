@@ -320,8 +320,20 @@ export function createAuthApi({
       );
     },
 
-    async signOut() {
-      await client.signOut();
+    async signOut(token?: string) {
+      // The bearer identity is normally resolved from the store per request; a sign-out
+      // has already removed it, so the credential it just cleared is passed explicitly
+      // for this one call. Without it the server cannot match the request to a session
+      // and leaves it alive until it expires.
+      await client.signOut(
+        token
+          ? {
+              fetchOptions: {
+                headers: { authorization: `Bearer ${token}` },
+              },
+            }
+          : undefined,
+      );
     },
   };
 }

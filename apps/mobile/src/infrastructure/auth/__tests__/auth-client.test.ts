@@ -236,6 +236,42 @@ describe("auth client over the real API (S8 bearer transport)", () => {
     expect((await api.getSession()).user).toBeNull();
   });
 
+  it("ends the server session it just cleared locally, proven with the old token", async () => {
+    // The revoke runs after the local clear, so a client that looked the token up again
+    // would send nothing and the server would keep the session. The proof is the old
+    // credential itself: after sign-out it must resolve no session at all.
+    const { storage, state } = createStorage();
+    const api = createAuthApi({
+      baseUrl: BASE_URL,
+      storage,
+      fetchImpl: inProcessFetch,
+    });
+    const service = createSessionService({ api, storage });
+
+    await service.signIn({
+      email: DEMO_USER_EMAIL,
+      password: DEMO_USER_PASSWORD,
+    });
+    const oldToken = state.token;
+    expect(oldToken).toBeTruthy();
+
+    await service.signOut();
+    expect(state.token).toBeNull();
+
+    const withOldToken = createAuthApi({
+      baseUrl: BASE_URL,
+      storage: {
+        async get() {
+          return oldToken;
+        },
+        async set() {},
+        async clear() {},
+      },
+      fetchImpl: inProcessFetch,
+    });
+    expect((await withOldToken.getSession()).user).toBeNull();
+  });
+
   it("hands out a session whose lifetime is the recorded 7 days (S25)", async () => {
     const { storage } = createStorage();
     const api = createAuthApi({

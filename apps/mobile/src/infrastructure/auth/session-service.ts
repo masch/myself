@@ -104,7 +104,11 @@ export interface AuthApiPort {
   signInWithGoogle(idToken: string): Promise<AuthResult>;
   signUpEmail(input: SignUpInput): Promise<AuthResult>;
   getSession(): Promise<AuthResult>;
-  signOut(): Promise<void>;
+  /**
+   * Ends the server session. `token` is the credential the caller just cleared: the client
+   * reads the store lazily, so without it the request would identify nothing.
+   */
+  signOut(token?: string): Promise<void>;
 }
 
 /** A failed sign-in or sign-up whose message is safe to show to the user. */
@@ -458,11 +462,15 @@ export function createSessionService({
      * it from the platform.
      */
     async signOut(): Promise<SessionRevoke> {
+      // Read before the clear: the revoke has to identify which session to end, and the
+      // store is empty by the time the request could look. The local clear stays first
+      // and authoritative (T6c `m2`); the captured value travels with this one request.
+      const captured = await storage.get();
       await storage.clear();
 
       const attempt = await bounded<RevokeAttempt>(
         () =>
-          api.signOut().then(
+          api.signOut(captured ?? undefined).then(
             (): RevokeAttempt => ({ kind: "revoked" }),
             (error: unknown): RevokeAttempt => ({ kind: "failed", error }),
           ),

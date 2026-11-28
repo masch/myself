@@ -445,6 +445,26 @@ describe("createSessionService", () => {
       expect(state.clears).toBe(1);
     });
 
+    it("sends the credential the clear removed, so the server can find the session", async () => {
+      // The local clear runs first and is authoritative (T6c `m2`), but the revoke still
+      // has to identify WHICH session to end. Reading the store from inside the request
+      // would find nothing; the token is captured before the clear and sent with it.
+      const captured: (string | undefined)[] = [];
+      const { api } = createApi({
+        async signOut(token) {
+          captured.push(token);
+        },
+      });
+      const { storage, state } = createStorage("token-abc");
+      const service = createSessionService({ api, storage });
+
+      await service.signOut();
+
+      expect(captured).toEqual(["token-abc"]);
+      expect(state.clears).toBe(1);
+      expect(await storage.get()).toBeNull();
+    });
+
     it("does not leave the device signed in when the revoke never answers", async () => {
       const { api } = createApi({
         async signOut() {
