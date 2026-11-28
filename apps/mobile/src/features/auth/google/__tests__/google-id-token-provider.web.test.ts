@@ -1,11 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
+  GOOGLE_SIGN_IN_NEVER_ANSWERED,
   GOOGLE_SIGN_IN_NOT_CONFIGURED,
   GOOGLE_WEB_CLIENT_ID_ENV,
   GoogleSignInError,
   isGoogleClientIdConfigured,
 } from "../google-id-token-provider.contract";
-import { createGoogleIdTokenProvider } from "../google-id-token-provider.web";
+import {
+  createGoogleIdTokenProvider,
+  requestIdTokenWith,
+  type GisCredentialResponse,
+  type GisPromptMoment,
+  type GoogleIdentityServices,
+} from "../google-id-token-provider.web";
 
 /**
  * The browser's Google ID token port (S4).
@@ -24,6 +31,45 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
   } catch (error) {
     return error;
   }
+}
+
+/** The slice of Google's client the request path touches, without Google. */
+function fakeIdentityServices(options: {
+  reports: "nothing" | "displayed";
+  credential?: string;
+  credentialAfterMs?: number;
+}): GoogleIdentityServices {
+  let credentialCallback:
+    ((response: GisCredentialResponse) => void) | undefined;
+
+  return {
+    accounts: {
+      id: {
+        initialize(config: {
+          client_id: string;
+          callback: (response: GisCredentialResponse) => void;
+        }) {
+          credentialCallback = config.callback;
+        },
+        prompt(listener?: (moment: GisPromptMoment) => void) {
+          if (options.reports === "nothing") return;
+          queueMicrotask(() => {
+            // `isDisplayed` is what GIS reports for a window that is on screen; none of
+            // the terminal moments fired, so the request stays open.
+            listener?.({
+              isNotDisplayed: () => false,
+              isSkippedMoment: () => false,
+              isDismissedMoment: () => false,
+            });
+            setTimeout(
+              () => credentialCallback?.({ credential: options.credential }),
+              options.credentialAfterMs ?? 0,
+            );
+          });
+        },
+      },
+    },
+  };
 }
 
 describe("the web Google ID token provider (S4)", () => {
@@ -62,5 +108,34 @@ describe("the web Google ID token provider (S4)", () => {
 
     expect(failure).toBeInstanceOf(GoogleSignInError);
     expect((failure as Error).message).toBe(GOOGLE_SIGN_IN_NOT_CONFIGURED);
+  });
+
+  it("gives up when Google's prompt never reports anything at all", async () => {
+    // The window never appeared and nothing will ever call back — a script that
+    // misbehaves is the only case this deadline covers. A person who IS signing in has a
+    // window on screen, so the case below proves the deadline is disarmed for them.
+    const failure = await rejection(
+      requestIdTokenWith(
+        fakeIdentityServices({ reports: "nothing" }),
+        "cid",
+        10,
+      ),
+    );
+
+    expect(failure).toBeInstanceOf(GoogleSignInError);
+    expect((failure as Error).message).toBe(GOOGLE_SIGN_IN_NEVER_ANSWERED);
+  });
+
+  it("keeps waiting while the window is up, however long the person takes", async () => {
+    // The deadline is about a silent script, not a slow human: once the moment reports a
+    // window, the promise stays open until the person picks an account or closes it.
+    const services = fakeIdentityServices({
+      reports: "displayed",
+      credentialAfterMs: 40,
+      credential: "header.payload.signature",
+    });
+
+    const credential = await requestIdTokenWith(services, "cid", 10);
+    expect(credential).toBe("header.payload.signature");
   });
 });

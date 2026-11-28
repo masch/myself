@@ -1,4 +1,6 @@
 import {
+  GOOGLE_PROMPT_NEVER_ANSWERED_MS,
+  GOOGLE_SIGN_IN_NEVER_ANSWERED,
   GOOGLE_SIGN_IN_NOT_CONFIGURED,
   GoogleSignInError,
   isGoogleClientIdConfigured,
@@ -35,20 +37,20 @@ export const GOOGLE_SIGN_IN_COULD_NOT_LOAD =
   "Google sign-in could not be loaded. Check your connection and try again.";
 
 /** What `google.accounts.id` hands the configured callback on success. */
-interface GisCredentialResponse {
+export interface GisCredentialResponse {
   /** The ID token: a signed JWT whose audience is the client ID below. */
   credential?: string;
 }
 
 /** How `prompt` reports what became of the window it tried to show. */
-interface GisPromptMoment {
+export interface GisPromptMoment {
   isNotDisplayed?(): boolean;
   isSkippedMoment?(): boolean;
   isDismissedMoment?(): boolean;
 }
 
-/** The slice of `google.accounts.id` this port uses. */
-interface GoogleIdentityServices {
+/** The slice of `google.accounts.id` this port uses. Exported for the tests. */
+export interface GoogleIdentityServices {
   accounts: {
     id: {
       initialize(config: {
@@ -111,17 +113,34 @@ function loadGoogleIdentityServices(): Promise<GoogleIdentityServices> {
  *
  * `prompt()` is what shows the window; the token arrives in `initialize`'s callback, not
  * from `prompt()`'s return value. The promise settles exactly once: on the credential, on
- * a window that could not be shown, or on a window the person closed — never leaving a
- * press waiting for an answer that will not come.
+ * a window that could not be shown, on a window the person closed, or on a script that
+ * reported nothing at all within `neverAnsweredMs` (R3-004).
+ *
+ * The deadline is a guard against a silent script, never against a slow person: the moment
+ * the window reports anything, it is disarmed, because from then on a human is in control
+ * and the dismissal or the credential will settle it. Waiting for someone to finish a 2FA
+ * challenge is not a failure; hanging on a script that will never speak is.
+ *
+ * Exported with its services and its deadline as parameters so both halves of that rule
+ * are provable without a browser.
  */
-async function requestIdTokenFromGoogle(clientId: string): Promise<string> {
-  const gis = await loadGoogleIdentityServices();
-
+export function requestIdTokenWith(
+  gis: GoogleIdentityServices,
+  clientId: string,
+  neverAnsweredMs: number = GOOGLE_PROMPT_NEVER_ANSWERED_MS,
+): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     let settled = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+
+    const disarm = () => {
+      if (deadline !== undefined) clearTimeout(deadline);
+      deadline = undefined;
+    };
     const settle = (action: () => void) => {
       if (settled) return;
       settled = true;
+      disarm();
       action();
     };
     const refuse = (message: string) =>
@@ -139,7 +158,14 @@ async function requestIdTokenFromGoogle(clientId: string): Promise<string> {
       },
     });
 
+    deadline = setTimeout(
+      () => refuse(GOOGLE_SIGN_IN_NEVER_ANSWERED),
+      neverAnsweredMs,
+    );
+
     gis.accounts.id.prompt((moment) => {
+      // Anything at all means a window is real: stop guarding against silence.
+      disarm();
       if (moment?.isNotDisplayed?.()) {
         refuse(GOOGLE_SIGN_IN_NOT_SHOWN);
         return;
@@ -149,6 +175,10 @@ async function requestIdTokenFromGoogle(clientId: string): Promise<string> {
       }
     });
   });
+}
+
+async function requestIdTokenFromGoogle(clientId: string): Promise<string> {
+  return requestIdTokenWith(await loadGoogleIdentityServices(), clientId);
 }
 
 /**

@@ -65,6 +65,25 @@ export const GOOGLE_SIGN_IN_NOT_CONFIGURED =
   "Google sign-in is not configured in this build. Sign in with your email and password instead.";
 
 /**
+ * Google's script accepted the prompt and then never reported anything, so no window was
+ * ever shown and nothing will ever call back (R3-004).
+ *
+ * This is the only thing the deadline covers. A person who IS signing in has a window on
+ * screen and reports a moment, which disarms the deadline — waiting for them is not a
+ * failure, and cutting them off mid-2FA would be.
+ */
+export const GOOGLE_SIGN_IN_NEVER_ANSWERED =
+  "Google sign-in did not answer. Check that your browser allows it, then try again, or use your email and password.";
+
+/**
+ * How long to wait for `prompt` to report *anything* before treating it as silent.
+ *
+ * Ten seconds is generous for a script that normally reports a moment within a frame, and
+ * it is not a limit on the person: the deadline is disarmed the moment the window reports.
+ */
+export const GOOGLE_PROMPT_NEVER_ANSWERED_MS = 10_000;
+
+/**
  * Whether a client ID is configured at all (S4).
  *
  * The single definition of "configured", so the provider's `available` and every refusal
