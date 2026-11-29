@@ -71,6 +71,7 @@ let ResetPasswordScreen: React.ComponentType<{
   service?: PasswordResetService;
   params?: Params;
   navigate?: (href: string) => void;
+  endSession?: () => void;
 }>;
 let VerifyEmailScreen: React.ComponentType<{ params?: Params }>;
 
@@ -425,6 +426,47 @@ describe("reset password (S2, S13)", () => {
 
     await press(harness, "Continue");
     expect(targets).toEqual(["/sign-in"]);
+  });
+
+  /**
+   * A transition that throws must not be read as a failed reset (R3-3).
+   *
+   * The provider's own `endSession` is a plain callback with no async work and no visible throw
+   * path, which is exactly why the screen's claim about it was unproved: this case hands the
+   * screen a transition that throws and asks what the person reads. The server did change the
+   * password, and nothing the client does afterwards may turn that into a failure message.
+   */
+  it("still reports the completed reset when ending the session throws (R3-3)", async () => {
+    const { service, calls } = fakeResetService({
+      complete: { status: "reset" },
+    });
+    const targets: string[] = [];
+    const { harness, user } = harnessSignedIn(
+      <ResetPasswordScreen
+        service={service}
+        params={{ token: "the-token" }}
+        navigate={(href) => targets.push(href)}
+        endSession={() => {
+          throw new Error("the session transition broke");
+        }}
+      />,
+    );
+    await harness.flush();
+
+    fill(harness, "New password", "a-long-enough-password");
+    await press(harness, "Set new password");
+
+    expect(calls.complete).toHaveLength(1);
+    // The completed-reset surface, not the failure text: the reset happened.
+    expect(textAt(harness, "reset-complete")?.toLowerCase()).toContain(
+      "sign in",
+    );
+    expect(textAt(harness, "auth-error")).toBeNull();
+    // Nothing ended this client's session, so the identity is still the one the way out has to
+    // point past: the screen names the target that exists for the state it leaves behind.
+    expect(user()).toEqual(SIGNED_IN);
+    await press(harness, "Continue");
+    expect(targets).toEqual(["/"]);
   });
 
   it("keeps the signed-in session when the reset did not complete", async () => {

@@ -40,6 +40,14 @@ export interface ResetPasswordScreenProps {
    * route the gate mounts in the state the reset leaves behind.
    */
   navigate?: (href: string) => void;
+  /**
+   * Test seam: the session transition a completed reset performs (S6, `R3-3`).
+   *
+   * The comment this screen carries says the transition must never turn a completed reset into a
+   * failed one, and the provider's own `endSession` has no path that throws; passing it here is
+   * what makes the throwing shape reachable without mocking the context for the whole run.
+   */
+  endSession?: () => void;
 }
 
 /**
@@ -59,10 +67,11 @@ export function ResetPasswordScreen({
   service = passwordResetService,
   params,
   navigate,
+  endSession: endSessionFromProps,
 }: ResetPasswordScreenProps) {
   const routeParams = useLocalSearchParams();
   const router = useRouter();
-  const { user, endSession } = useSession();
+  const { user, endSession: endSessionFromProvider } = useSession();
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<AuthFormErrors>({});
   const [outcome, setOutcome] = useState<PasswordResetOutcome | null>(null);
@@ -114,7 +123,19 @@ export function ResetPasswordScreen({
       // the way out of this screen points there. Ending the session here is what makes the
       // outcome consistent: the person who resets while signed in ends signed out, and the
       // action below lands on a route that exists.
-      endSession();
+      //
+      // A transition that threw is still not a failed reset (R3-3): the password did change on
+      // the server, so this screen says so and the way out stays reachable. It names the route
+      // the identity that survived the failure leaves open, which is why the target is read
+      // from `user` below rather than assumed to be the sign-in form.
+      try {
+        (endSessionFromProps ?? endSessionFromProvider)();
+      } catch (error) {
+        console.error(
+          "[reset] Failed to end the session after the reset:",
+          error,
+        );
+      }
     }
 
     setOutcome(completed);

@@ -494,6 +494,75 @@ describe("auth client over the real API (S8 bearer transport)", () => {
       await api.getSession();
       expect(state.token).toBe("token-from-the-current-session");
     });
+
+    /** The answer a sign-in gives, carrying the credential of that one response (S8). */
+    function signInAnswer(token: string): Response {
+      return new Response(
+        JSON.stringify({
+          token,
+          user: { id: "user-id", name: "N", email: "n@example.com" },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            [SESSION_TOKEN_RESPONSE_HEADER]: token,
+          },
+        },
+      );
+    }
+
+    /**
+     * The other ordering of the same rule (R3-1): the newer operation settles first, and only
+     * then does the older response arrive carrying a token.
+     *
+     * The case above holds an older *lookup* open and lets a newer sign-in settle; this one
+     * holds an older *sign-in* open and lets a newer lookup settle. Both orders have to end at
+     * the same answer — the store describes the newest operation that answered, not the
+     * response that arrived last — and only this order pins the fence's stale-answer path when
+     * the late answer is itself a credential write.
+     */
+    it("refuses an older response's token once a newer operation has settled (R3-1)", async () => {
+      const { storage, state } = createStorage();
+      let release: () => void = () => {};
+      const releaseSignIn = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let lookupToken = "token-from-the-newer-lookup";
+
+      const fetchImpl: FetchLike = async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/sign-in/email")) {
+          // The older operation: its answer is still on the way when the next one settles.
+          await releaseSignIn;
+          return signInAnswer("token-from-the-older-sign-in");
+        }
+        return sessionLookup(lookupToken);
+      };
+
+      const api = createAuthApi({ baseUrl: BASE_URL, storage, fetchImpl });
+
+      const older = api.signInEmail({
+        email: DEMO_USER_EMAIL,
+        password: DEMO_USER_PASSWORD,
+      });
+      // The newer operation starts after it and settles first, storing its own credential.
+      await api.getSession();
+      expect(state.token).toBe("token-from-the-newer-lookup");
+
+      // Only then does the older response arrive, carrying a token of its own.
+      release();
+      const stale = await older;
+      expect(stale.user?.id).toBe("user-id");
+
+      // The late write is refused: the store still describes the newer operation's answer.
+      expect(state.token).toBe("token-from-the-newer-lookup");
+
+      // Not a write that was simply turned off: the next operation to answer stores its own.
+      lookupToken = "token-from-the-third-operation";
+      await api.getSession();
+      expect(state.token).toBe("token-from-the-third-operation");
+    });
   });
 });
 

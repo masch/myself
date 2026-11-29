@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
@@ -44,6 +44,10 @@ const INCOMPLETE =
 /** The script the provider's sign-out answers with; reset before every case. */
 const script = {
   revokes: [] as (SessionRevoke | void)[],
+  /** Set to make the next sign-out wait for the test instead of answering at once. */
+  hold: false,
+  /** The `resolve` of every sign-out started while `hold` was set, in press order. */
+  held: [] as ((outcome: SessionRevoke | void) => void)[],
   calls: { signOut: 0 },
 };
 
@@ -56,6 +60,11 @@ const shellService: SessionService = {
   },
   async signOut() {
     script.calls.signOut += 1;
+    if (script.hold) {
+      return new Promise<SessionRevoke | void>((resolve) => {
+        script.held.push(resolve);
+      });
+    }
     return script.revokes.shift();
   },
   async restore() {
@@ -100,6 +109,12 @@ function Shell() {
 async function renderShell() {
   const harness = createHookHarness();
   const queryClient = new QueryClient();
+  // The two writes `signOutAndClearCache` makes, counted: they are what a second sign-out
+  // would duplicate, and the cache drop is the half a joined press must not repeat (R1-003).
+  const cacheDrops = {
+    reset: spyOn(queryClient, "resetQueries"),
+    clear: spyOn(queryClient, "clear"),
+  };
   harness.render(
     <QueryClientProvider client={queryClient}>
       <SessionProvider service={shellService}>
@@ -108,7 +123,7 @@ async function renderShell() {
     </QueryClientProvider>,
   );
   await harness.flush();
-  return { harness, queryClient };
+  return { harness, queryClient, cacheDrops };
 }
 
 /** Whether a component of this type is in the tree that is currently rendered. */
@@ -163,6 +178,44 @@ async function press(
   await harness.flush();
 }
 
+/**
+ * Starts a press and lets the tree settle without waiting for its answer.
+ *
+ * What an overlapping press needs: the first control is still waiting for its revoke
+ * deadline when the second one is pressed, and the harness cannot flush a promise nobody has
+ * answered yet.
+ */
+async function startPress(
+  harness: ReturnType<typeof createHookHarness>,
+  title: string,
+): Promise<{ done: Promise<void> }> {
+  const control = harness
+    .components()
+    .find(
+      (component) =>
+        (component.type === ChipButton || component.type === AppButton) &&
+        component.props.title === title,
+    );
+  expect(control).toBeDefined();
+  const done = (control!.props.onPress as () => Promise<void>)();
+  await harness.flush();
+  return { done };
+}
+
+/** The control carrying a label, whether or not it is disabled. */
+function controlTitled(
+  harness: ReturnType<typeof createHookHarness>,
+  title: string,
+) {
+  return harness
+    .components()
+    .find(
+      (component) =>
+        (component.type === ChipButton || component.type === AppButton) &&
+        component.props.title === title,
+    );
+}
+
 /** Presses the notice's own text child, as a person reads it. */
 function noticeText(harness: ReturnType<typeof createHookHarness>) {
   return harness
@@ -176,6 +229,8 @@ function noticeText(harness: ReturnType<typeof createHookHarness>) {
 
 beforeEach(() => {
   script.revokes = [];
+  script.hold = false;
+  script.held = [];
   script.calls.signOut = 0;
 });
 
@@ -292,5 +347,99 @@ describe("an incomplete sign-out survives the gate (S5)", () => {
 
     expect(script.calls.signOut).toBe(1);
     expect(noticeCopies(harness)).toBe(0);
+  });
+});
+
+/**
+ * The two controls that ask for a sign-out are one transition (R1-003).
+ *
+ * The banner's retry and the settings screen's own control run the same provider transition,
+ * and either can be pressed while the other is still waiting for its revoke deadline. Two
+ * sequences would mean two service calls, two cache drops and two outcomes racing for the same
+ * fact, so the second press is refused: the provider answers it with the run already open, and
+ * the surface it was pressed on starts no sequence of its own.
+ */
+describe("one sign-out across the two controls (R1-003)", () => {
+  /** An unreachable revoke that keeps the identity, so both controls stay on screen. */
+  const KEEPS_IDENTITY: SessionRevoke = {
+    revoke: "unreachable",
+    revokeError: new Error("fetch failed"),
+    endsSessionOnClear: false,
+  };
+
+  /** The revoke that did reach the server: the identity and the notice both go with it. */
+  const ENDS_SESSION: SessionRevoke = {
+    revoke: "revoked",
+    endsSessionOnClear: true,
+  };
+
+  it("refuses the screen's press while the banner's retry is in flight", async () => {
+    script.revokes = [KEEPS_IDENTITY];
+    const { harness, cacheDrops } = await renderShell();
+
+    // One earlier attempt left the notice up and the session in front of the person.
+    await press(harness, "Sign out");
+    expect(notice(harness)).toBe(INCOMPLETE);
+    expect(isRendered(harness, SettingsScreen)).toBe(true);
+
+    const callsBefore = script.calls.signOut;
+    const dropsBefore = cacheDrops.clear.mock.calls.length;
+
+    script.hold = true;
+    const retry = await startPress(harness, "Try again");
+    expect(script.calls.signOut).toBe(callsBefore + 1);
+
+    // The screen's own control says a sign-out is in flight, and a press on it is refused:
+    // no second sequence, so no second service call and no second cache drop.
+    expect(controlTitled(harness, "Sign out")).toBeUndefined();
+    expect(controlTitled(harness, "Signing out…")?.props.disabled).toBe(true);
+    await startPress(harness, "Signing out…");
+
+    expect(script.calls.signOut).toBe(callsBefore + 1);
+    expect(cacheDrops.clear.mock.calls.length).toBe(dropsBefore);
+
+    // The outcome the first press is waiting for is the outcome that lands.
+    script.held[0](ENDS_SESSION);
+    await retry.done;
+    await harness.flush();
+
+    expect(script.calls.signOut).toBe(callsBefore + 1);
+    expect(cacheDrops.clear.mock.calls.length).toBe(dropsBefore + 1);
+    expect(cacheDrops.reset.mock.calls.length).toBe(dropsBefore + 1);
+    expect(notice(harness)).toBeNull();
+    expect(isRendered(harness, SettingsScreen)).toBe(false);
+  });
+
+  it("refuses the banner's retry while the screen's press is in flight", async () => {
+    script.revokes = [KEEPS_IDENTITY];
+    const { harness, cacheDrops } = await renderShell();
+
+    await press(harness, "Sign out");
+    expect(notice(harness)).toBe(INCOMPLETE);
+
+    const callsBefore = script.calls.signOut;
+    const dropsBefore = cacheDrops.clear.mock.calls.length;
+
+    script.hold = true;
+    const screenPress = await startPress(harness, "Sign out");
+    expect(script.calls.signOut).toBe(callsBefore + 1);
+
+    // The banner says a sign-out is in flight and refuses its own press.
+    expect(controlTitled(harness, "Try again")).toBeUndefined();
+    expect(controlTitled(harness, "Trying again…")?.props.disabled).toBe(true);
+    await startPress(harness, "Trying again…");
+
+    expect(script.calls.signOut).toBe(callsBefore + 1);
+    expect(cacheDrops.clear.mock.calls.length).toBe(dropsBefore);
+
+    script.held[0](ENDS_SESSION);
+    await screenPress.done;
+    await harness.flush();
+
+    expect(script.calls.signOut).toBe(callsBefore + 1);
+    expect(cacheDrops.clear.mock.calls.length).toBe(dropsBefore + 1);
+    expect(cacheDrops.reset.mock.calls.length).toBe(dropsBefore + 1);
+    expect(notice(harness)).toBeNull();
+    expect(isRendered(harness, SettingsScreen)).toBe(false);
   });
 });

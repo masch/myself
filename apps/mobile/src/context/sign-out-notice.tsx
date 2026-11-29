@@ -21,21 +21,28 @@ import { colors, radius, spacing } from "@/theme";
  * sees can be exercised on its own.
  *
  * The retry is the same sign-out, not a second one: the same provider transition wrapped in the
- * same `signOutAndClearCache` sequence the settings screen performs, cache drop included.
+ * same `signOutAndClearCache` sequence the settings screen performs, cache drop included. That
+ * is also why it is refused while a sign-out is already open (R1-003): the screen's own control
+ * reads the same provider fact, and a press on either surface while the other is waiting for its
+ * revoke deadline joins it instead of asking the service and dropping the cache again.
  *
  * The banner sits at the top, under the safe-area inset, because the gate also renders
  * full-screen surfaces (restoring, unreachable server) that the notice has to be able to cover.
  */
 export function SignOutIncompleteNotice() {
-  const { signOutProblem, signOut } = useSession();
+  const { signOutProblem, signOut, isSigningOut } = useSession();
   const cache = useQueryClient();
   const insets = useSafeAreaInsets();
   const [isRetrying, setIsRetrying] = useState(false);
 
   if (!signOutProblem) return null;
 
+  // Its own retry, or the sign-out the settings screen already has open: both are one
+  // transition, so a second press is refused and the control says so (R1-003).
+  const isBusy = isRetrying || isSigningOut;
+
   const retry = async () => {
-    if (isRetrying) return;
+    if (isBusy) return;
     setIsRetrying(true);
 
     try {
@@ -68,10 +75,10 @@ export function SignOutIncompleteNotice() {
         {signOutProblem.message}
       </ThemedText>
       <ChipButton
-        title={isRetrying ? "Trying again…" : "Try again"}
+        title={isBusy ? "Trying again…" : "Try again"}
         icon="sf:arrow.clockwise"
         variant="destructive"
-        disabled={isRetrying}
+        disabled={isBusy}
         onPress={() => void retry()}
       />
     </View>

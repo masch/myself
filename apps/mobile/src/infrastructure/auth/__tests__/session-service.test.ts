@@ -512,6 +512,89 @@ describe("createSessionService", () => {
     });
   });
 
+  /**
+   * A store that reads the credential once, then fails on the check before the clear (R3-4).
+   *
+   * Only the second read throws: the credential the request judged was read successfully, so
+   * everything before the store's answer is the ordinary path.
+   */
+  function failingSecondReadStorage(initial: string) {
+    const state = {
+      retrievals: 0,
+      clears: 0,
+      token: initial as string | null,
+    };
+    const storage = {
+      async get() {
+        state.retrievals += 1;
+        if (state.retrievals === 2) throw new Error("keychain unavailable");
+        return state.token;
+      },
+      async set(token: string) {
+        state.token = token;
+      },
+      async clear() {
+        state.clears += 1;
+        state.token = null;
+      },
+    } satisfies SessionTokenStorage;
+    return { storage, state };
+  }
+
+  /**
+   * The store can fail while the restore checks what it judged (R3-4).
+   *
+   * The clear is conditional on the store still holding the credential that was judged (T1
+   * `S2`), so a second read comes before it. A store that throws on that read leaves the clear
+   * undone and the rejected credential where it was.
+   *
+   * This case pins what the code does today and names where I disagree with it: the store's
+   * failure is not swallowed, so `restore()` rejects and the provider lands on its "your session
+   * could not be restored" surface — even though the server had answered, and its answer was a
+   * rejection. If I were designing it now I would keep the `unauthenticated` verdict, because
+   * what a person is told has to be the credential's answer and not the keychain's, and record
+   * the store's failure instead of letting it displace the answer. The residual is benign
+   * either way — the next restore clears the credential, as the second case shows — but a
+   * rejected credential reading as "we could not ask" is not the truth.
+   */
+  it("rejects and leaves the rejected credential stored when the store throws on the second read (R3-4)", async () => {
+    const { api } = createApi({
+      async getSession() {
+        return { user: null, error: { status: 401 } };
+      },
+    });
+    const { storage, state } = failingSecondReadStorage("rejected-token");
+    const service = createSessionService({ api, storage });
+
+    const failure = await service.restore().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("keychain unavailable");
+    expect(state.retrievals).toBe(2);
+    // The clear was skipped, so the credential the server rejected is still on the device.
+    expect(state.clears).toBe(0);
+    expect(state.token).toBe("rejected-token");
+  });
+
+  it("clears that credential on the next restore, so the residual is not permanent (R3-4)", async () => {
+    const { api } = createApi({
+      async getSession() {
+        return { user: null, error: { status: 401 } };
+      },
+    });
+    const { storage, state } = failingSecondReadStorage("rejected-token");
+    const service = createSessionService({ api, storage });
+
+    await service.restore().catch(() => undefined);
+    // The store answers again, and the same credential is judged and removed.
+    const outcome = await service.restore();
+
+    expect(outcome).toEqual({ status: "unauthenticated" });
+    expect(state.retrievals).toBe(4);
+    expect(state.clears).toBe(1);
+    expect(state.token).toBeNull();
+  });
+
   describe("signOut", () => {
     it("clears the stored token and revokes the server session", async () => {
       const { api, calls } = createApi();

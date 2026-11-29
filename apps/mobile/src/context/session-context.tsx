@@ -80,6 +80,17 @@ export interface SessionContextValue {
    * is what judges what is stored.
    */
   signOutProblem: SignOutProblem | null;
+  /**
+   * True while a sign-out is in flight (R1-003).
+   *
+   * A sign-out is asked for from two controls — the settings screen's own and the notice's
+   * retry — and they are the same transition. This flag is the one fact both read, so a press
+   * on either surface while the other is still waiting for its revoke refuses to start a
+   * second sequence: one service call, one cache drop, and one outcome the first press is
+   * waiting for. `signOut` itself joins the sign-out already open, so the single call holds
+   * even for a caller that skips this flag.
+   */
+  isSigningOut: boolean;
   signIn: (input: SignInInput) => Promise<void>;
   signUp: (input: SignUpInput) => Promise<void>;
   /**
@@ -99,6 +110,10 @@ export interface SessionContextValue {
    * this is still open. That identity is newer than this operation, and a sign-out that settles
    * after it writes nothing at all, exactly as the other transitions do (S1); the outcome is
    * still returned to whoever asked for the sign-out.
+   *
+   * One sign-out at a time (R1-003): while one is open this returns the promise already in
+   * flight instead of asking the service again, so two presses of the two controls that offer a
+   * sign-out can neither double the request nor produce two outcomes to race each other.
    */
   signOut: () => Promise<SessionRevoke | void>;
   /**
@@ -176,6 +191,11 @@ export function SessionProvider({
   const [signOutProblem, setSignOutProblem] = useState<SignOutProblem | null>(
     null,
   );
+  // The sign-out that is open right now (R1-003), as a promise every press joins and as the
+  // fact both controls read. It lives here because the two controls are the same transition:
+  // neither surface can own it, and two local flags were exactly the hole the review found.
+  const signOutInFlight = useRef<Promise<SessionRevoke | void> | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   // A restore that settles after unmount must not write state; the flag covers every
   // write below, including the loading flag itself.
   const isActive = useRef(true);
@@ -342,7 +362,14 @@ export function SessionProvider({
     [service, generation],
   );
 
-  const signOut = useCallback(async (): Promise<SessionRevoke | void> => {
+  /**
+   * The sign-out transition itself (T1 `S1`, T2, S5).
+   *
+   * Deliberately not the transition a press reaches: `signOut` below joins this run when an
+   * earlier press already opened it (R1-003), so the service is asked once and both presses
+   * are answered by the same outcome.
+   */
+  const runSignOut = useCallback(async (): Promise<SessionRevoke | void> => {
     // Nothing that was in flight when sign-out started may reauthenticate the provider:
     // a launch restore settling late would otherwise put the signed-out identity back, and
     // neither may a sign-in or sign-up that started earlier (T1 `S1`).
@@ -424,6 +451,29 @@ export function SessionProvider({
     return outcome;
   }, [service, generation]);
 
+  /**
+   * The sign-out a press asks for, joined rather than repeated (R1-003).
+   *
+   * The settings screen's control and the notice's retry are the same transition, and a person
+   * can press one while the other is still waiting for its revoke deadline. The second press
+   * joins the sign-out already open instead of opening a second one: the service is asked once,
+   * and the answer the first press is waiting for cannot be replaced by a second outcome.
+   */
+  const signOut = useCallback((): Promise<SessionRevoke | void> => {
+    if (signOutInFlight.current) return signOutInFlight.current;
+
+    const run = runSignOut();
+    signOutInFlight.current = run;
+    setIsSigningOut(true);
+
+    // The transition ends with the run, whatever it did: the next press is a new sign-out,
+    // not a join of this one.
+    return run.finally(() => {
+      signOutInFlight.current = null;
+      setIsSigningOut(false);
+    });
+  }, [runSignOut]);
+
   const endSession = useCallback(() => {
     // The session ended on the server, and nothing still in flight may put the identity back:
     // this is the newest transition, so a restore that judged the old credential writes
@@ -454,6 +504,7 @@ export function SessionProvider({
       isLoading,
       restoreProblem,
       signOutProblem,
+      isSigningOut,
       signIn,
       signUp,
       signOut,
@@ -466,6 +517,7 @@ export function SessionProvider({
       isLoading,
       restoreProblem,
       signOutProblem,
+      isSigningOut,
       signIn,
       signUp,
       signOut,

@@ -62,12 +62,17 @@ const LANGUAGES = [
  * It used to be local state here, which is exactly what S5 forbids: on native the identity goes
  * with the token, the gate closes this screen, and the notice went with it. The retry the
  * notice offers is this same sign-out, so pressing this control again is the same retry.
+ *
+ * Because they are the same transition there is only one of it at a time (R1-003): the
+ * provider's `isSigningOut` is true while either control has a sign-out open, and this screen
+ * refuses a press while it is. A second press would ask the service a second time and drop the
+ * query cache a second time, and its outcome would race the one the first press is waiting for.
  */
 export default function SettingsScreen() {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
   const router = useRouter();
-  const { user, signOut } = useSession();
+  const { user, signOut, isSigningOut: isSignOutInFlight } = useSession();
 
   // State for controls
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -95,9 +100,13 @@ export default function SettingsScreen() {
    * it — and the person has to be told. Since T3 (`S5`) that notice is the layout's rather than
    * this screen's: the provider keeps the outcome, so the notice survives this screen being
    * unmounted by the gate, and the retry it offers is this same sign-out.
+   *
+   * A press while the notice's retry already has a sign-out open is refused instead of started
+   * (R1-003): the banner reads the same `isSignOutInFlight`, so the two controls cannot both
+   * ask the service and both drop the cache for one transition.
    */
   const handleSignOut = async () => {
-    if (isSigningOut) return;
+    if (isSigningOut || isSignOutInFlight) return;
     setIsSigningOut(true);
 
     try {
@@ -136,9 +145,11 @@ export default function SettingsScreen() {
   /**
    * The label of the Account control. An incomplete sign-out is retried by pressing the same
    * control: the notice above the tree says what is still live and offers its own retry, and
-   * both ask this same transition (S5).
+   * both ask this same transition (S5). A sign-out the notice started is open here too, so the
+   * control says so and is disabled rather than starting a second one (R1-003).
    */
-  const signOutActionLabel = isSigningOut ? "Signing out…" : "Sign out";
+  const signOutActionLabel =
+    isSigningOut || isSignOutInFlight ? "Signing out…" : "Sign out";
 
   const handleResetDatabase = () => {
     const executeReset = async () => {
@@ -466,7 +477,7 @@ export default function SettingsScreen() {
               title={signOutActionLabel}
               icon="sf:rectangle.portrait.and.arrow.right.fill"
               variant="destructive"
-              disabled={isSigningOut}
+              disabled={isSigningOut || isSignOutInFlight}
               onPress={handleSignOut}
             />
           </View>

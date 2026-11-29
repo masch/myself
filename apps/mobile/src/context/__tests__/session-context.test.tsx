@@ -1027,3 +1027,75 @@ describe("foreground revalidation (T6c m6)", () => {
     expect(foreground.isSubscribed()).toBe(false);
   });
 });
+
+/**
+ * A sign-out is one transition with two controls (R1-003).
+ *
+ * The settings screen's own control and the notice's retry ask for the same provider
+ * transition, and either can be pressed while the other is still waiting for its revoke
+ * deadline. Two service calls would mean two resolves, two drops of the query cache and two
+ * outcomes racing each other, so the provider answers the second press with the run already
+ * open instead of starting another one.
+ */
+describe("one sign-out at a time (R1-003)", () => {
+  it("answers two overlapping presses with one service call and one outcome", async () => {
+    const { harness, calls, pendingRestores, pendingSignOut, probe } = setup({
+      holdSignOut: true,
+    });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    const first = probe.latest().signOut();
+    await harness.flush();
+    expect(probe.latest().isSigningOut).toBe(true);
+
+    // The other control presses while the revoke is still waiting for its deadline.
+    const second = probe.latest().signOut();
+    await harness.flush();
+
+    expect(calls.signOut).toBe(1);
+    expect(pendingSignOut).toHaveLength(1);
+
+    const outcome: SessionRevoke = { revoke: "revoked" };
+    pendingSignOut[0].resolve(outcome);
+
+    // The answer the first press is waiting for is the only one there is, and the second
+    // press is answered with it instead of with an outcome of its own.
+    expect(await first).toEqual(outcome);
+    expect(await second).toEqual(outcome);
+    await harness.flush();
+
+    expect(probe.latest().isSigningOut).toBe(false);
+    expect(probe.latest().user).toBeNull();
+    expect(deriveSessionGate(probe.latest())).toBe("unauthenticated");
+  });
+
+  it("opens a new sign-out once the one in flight has settled", async () => {
+    const { harness, calls, pendingRestores, pendingSignOut, probe } = setup({
+      holdSignOut: true,
+    });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    const first = probe.latest().signOut();
+    await harness.flush();
+    pendingSignOut[0].resolve({ revoke: "revoked" });
+    await first;
+    await harness.flush();
+
+    // The transition is over, so the next press is a new sign-out rather than a join of the
+    // finished one: refusing a double press must not turn the control into a one-shot.
+    const second = probe.latest().signOut();
+    await harness.flush();
+    expect(calls.signOut).toBe(2);
+
+    pendingSignOut[1].resolve({ revoke: "revoked" });
+    await second;
+    await harness.flush();
+
+    expect(calls.signOut).toBe(2);
+    expect(probe.latest().isSigningOut).toBe(false);
+  });
+});
