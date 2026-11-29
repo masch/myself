@@ -72,7 +72,7 @@ export interface SignOutOutcome {
  * server kept the session has the same live session waiting for its expiry. Nothing here
  * branches on the platform to decide whether to tell the truth.
  */
-export async function signOutAndClearCache({
+async function performSignOut({
   signOut,
   cache,
 }: SignOutSequenceDeps): Promise<SignOutOutcome> {
@@ -102,4 +102,74 @@ export async function signOutAndClearCache({
   cache.clear();
 
   return outcome;
+}
+
+/**
+ * One sign-out sequence, and whether the caller asking for it opened it or joined a running one.
+ */
+export interface SignOutSequence {
+  /**
+   * The sequence's single outcome: the caller that opened it and every joiner get this one
+   * promise, so two presses cannot race two answers for the same sign-out.
+   */
+  outcome: Promise<SignOutOutcome>;
+  /**
+   * True when a press opened this sequence before this caller asked, and this caller joined it.
+   *
+   * A caller reports its outcome to the person; a joiner reports nothing, because the caller
+   * that opened the sequence is already reporting the very same outcome (R1-003).
+   */
+  joined: boolean;
+}
+
+/**
+ * The sign-out sequence that is open right now, by the transition it belongs to.
+ *
+ * Keyed on `signOut` — the provider's transition — because that is the thing a second press
+ * must not start again. The cache is the same query client for every caller (there is one in
+ * the app, and both surfaces read it from `useQueryClient`), so a caller cannot find a run
+ * whose cache it does not share; a *different* transition is a different sign-out with its own
+ * identity to revoke and its own cache to drop, which is why it never joins.
+ *
+ * A `WeakMap` so a sequence that is open when its transition is discarded (an unmounted
+ * provider, a finished test) leaves nothing behind.
+ */
+const openSequences = new WeakMap<
+  SignOutSequenceDeps["signOut"],
+  Promise<SignOutOutcome>
+>();
+
+/**
+ * Runs the sign-out and the cache drop as one run, joining the run already open (R1-003).
+ *
+ * A sign-out is asked for from two controls — the settings screen's own and the notice's retry —
+ * and they are one transition with one sequence around it. The provider already answers a second
+ * press with the transition it has in flight, but its flag drops when that transition settles
+ * and the sequence still has the cache drop to do: a press landing in that window used to open a
+ * whole second sequence, so one sign-out the person pressed twice produced two service calls, two
+ * cache drops and two outcomes racing each other.
+ *
+ * The window is inside this function, so the run belongs to this function: while a sequence is
+ * open, an asking caller is handed that run instead of starting another. The run is released
+ * when the whole sequence has settled — the cache drop included — and only then, so the next
+ * press after a *finished* sign-out is a new sign-out rather than a join of the last one.
+ */
+export function runSignOutSequence({
+  signOut,
+  cache,
+}: SignOutSequenceDeps): SignOutSequence {
+  const open = openSequences.get(signOut);
+  if (open) return { outcome: open, joined: true };
+
+  const outcome = performSignOut({ signOut, cache });
+  openSequences.set(signOut, outcome);
+
+  // Released on either settlement, and registered before the caller's own continuation runs, so
+  // an asking caller always sees a finished run as finished rather than as joinable.
+  const release = () => {
+    openSequences.delete(signOut);
+  };
+  void outcome.then(release, release);
+
+  return { outcome, joined: false };
 }

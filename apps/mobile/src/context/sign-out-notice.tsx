@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChipButton, ThemedText } from "@/components";
 import { useSession } from "@/context/session-context";
-import { signOutAndClearCache } from "@/features/auth/sign-out";
+import { runSignOutSequence } from "@/features/auth/sign-out";
 import { colors, radius, spacing } from "@/theme";
 
 /**
@@ -21,10 +21,13 @@ import { colors, radius, spacing } from "@/theme";
  * sees can be exercised on its own.
  *
  * The retry is the same sign-out, not a second one: the same provider transition wrapped in the
- * same `signOutAndClearCache` sequence the settings screen performs, cache drop included. That
+ * same `runSignOutSequence` sequence the settings screen performs, cache drop included. That
  * is also why it is refused while a sign-out is already open (R1-003): the screen's own control
  * reads the same provider fact, and a press on either surface while the other is waiting for its
- * revoke deadline joins it instead of asking the service and dropping the cache again.
+ * revoke deadline joins it instead of asking the service and dropping the cache again. A press
+ * that lands after that deadline but inside the other surface's cache drop is the same answer
+ * from the sequence itself, and the joined press reports nothing: the press that opened the run
+ * is already reporting it.
  *
  * The banner sits at the top, under the safe-area inset, because the gate also renders
  * full-screen surfaces (restoring, unreachable server) that the notice has to be able to cover.
@@ -46,7 +49,13 @@ export function SignOutIncompleteNotice() {
     setIsRetrying(true);
 
     try {
-      const outcome = await signOutAndClearCache({ signOut, cache });
+      const run = runSignOutSequence({ signOut, cache });
+      const outcome = await run.outcome;
+
+      // The press that opened the run reports it; a joined press is answered with that same
+      // outcome and must not report it again (R1-003).
+      if (run.joined) return;
+
       if (outcome.local === "failed") {
         console.error("Failed to sign out:", outcome.localError);
       }

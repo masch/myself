@@ -11,7 +11,7 @@ import {
 } from "@/components";
 
 import { useSession } from "@/context/session-context";
-import { signOutAndClearCache } from "@/features/auth/sign-out";
+import { runSignOutSequence } from "@/features/auth/sign-out";
 import { resetDatabase } from "@/infrastructure/persistence/database";
 import {
   colors,
@@ -91,7 +91,7 @@ export default function SettingsScreen() {
    * database is untouched — local rows stay on the device, and the seeded profiles
    * stay in the `user` table even though no UI path reaches them any more.
    *
-   * The query cache is cleared by `signOutAndClearCache` in a `finally` of its own
+   * The query cache is cleared by `runSignOutSequence`, as the last step of the same run
    * (T6c `m2`): it used to be cleared after `await signOut()`, so a sign-out that
    * rejected skipped it and left the previous identity's server state in memory.
    *
@@ -104,16 +104,24 @@ export default function SettingsScreen() {
    * A press while the notice's retry already has a sign-out open is refused instead of started
    * (R1-003): the banner reads the same `isSignOutInFlight`, so the two controls cannot both
    * ask the service and both drop the cache for one transition.
+   *
+   * The refusal only covers the provider's transition, though: its flag is down while the
+   * sequence is still dropping the cache, and that window is inside the sequence. A press that
+   * lands there joins the run the notice already has open (`runSignOutSequence`) instead of
+   * opening a second one, and it reports nothing: the press that opened the run is reporting the
+   * same outcome.
    */
   const handleSignOut = async () => {
     if (isSigningOut || isSignOutInFlight) return;
     setIsSigningOut(true);
 
     try {
-      const outcome = await signOutAndClearCache({
-        signOut,
-        cache: queryClient,
-      });
+      const run = runSignOutSequence({ signOut, cache: queryClient });
+      const outcome = await run.outcome;
+
+      // A joined press is answered with the outcome another press is already reporting, so it
+      // must not report it a second time (R1-003).
+      if (run.joined) return;
 
       if (outcome.local === "failed") {
         console.error("Failed to sign out:", outcome.localError);

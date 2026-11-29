@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from "bun:test";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
@@ -105,16 +113,52 @@ function Shell() {
   );
 }
 
+/**
+ * Holds the cache drop open, which is where the review measured the gap (R1-003).
+ *
+ * The provider's own single-flight covers the revoke; this is the window after it settles and
+ * before the sequence reaches `clear()`, where no provider flag is up and a press on the other
+ * control would otherwise start a whole second sequence.
+ */
+function createResetGate(realReset: () => Promise<void>) {
+  const gate = {
+    holding: false,
+    pending: [] as (() => void)[],
+    /** Makes every later `resetQueries` wait for {@link release}. */
+    hold() {
+      gate.holding = true;
+    },
+    /** Answers every reset the gate caught, and stops catching. */
+    release() {
+      gate.holding = false;
+      for (const resolve of gate.pending.splice(0)) resolve();
+    },
+  };
+
+  return {
+    gate,
+    run: () => {
+      if (!gate.holding) return realReset();
+      return new Promise<void>((resolve) => {
+        gate.pending.push(resolve);
+      });
+    },
+  };
+}
+
 /** Renders the shell and settles the launch, as the app does. */
 async function renderShell() {
   const harness = createHookHarness();
   const queryClient = new QueryClient();
-  // The two writes `signOutAndClearCache` makes, counted: they are what a second sign-out
+  const realReset = queryClient.resetQueries.bind(queryClient);
+  // The two writes the sign-out sequence makes, counted: they are what a second sign-out
   // would duplicate, and the cache drop is the half a joined press must not repeat (R1-003).
   const cacheDrops = {
     reset: spyOn(queryClient, "resetQueries"),
     clear: spyOn(queryClient, "clear"),
   };
+  const resets = createResetGate(realReset);
+  cacheDrops.reset.mockImplementation(resets.run);
   harness.render(
     <QueryClientProvider client={queryClient}>
       <SessionProvider service={shellService}>
@@ -123,7 +167,7 @@ async function renderShell() {
     </QueryClientProvider>,
   );
   await harness.flush();
-  return { harness, queryClient, cacheDrops };
+  return { harness, queryClient, cacheDrops, resets: resets.gate };
 }
 
 /** Whether a component of this type is in the tree that is currently rendered. */
@@ -232,7 +276,36 @@ beforeEach(() => {
   script.hold = false;
   script.held = [];
   script.calls.signOut = 0;
+  restoreErrorLog = null;
 });
+
+afterEach(() => {
+  restoreErrorLog?.();
+});
+
+/**
+ * The console report a surface publishes about an incomplete sign-out, captured.
+ *
+ * A joined press must not report the outcome the press that opened the sequence is already
+ * reporting (R1-003), so how many times the sentence is logged is the observable.
+ */
+let restoreErrorLog: (() => void) | null = null;
+
+function captureReports() {
+  const reports: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation(
+    (...args: unknown[]) => {
+      reports.push(args.map((arg) => String(arg)).join(" "));
+    },
+  );
+  restoreErrorLog = () => spy.mockRestore();
+  return {
+    reports,
+    /** How many reports were about the session the server did not end. */
+    incomplete: () =>
+      reports.filter((report) => report.includes("may still be active")).length,
+  };
+}
 
 describe("an incomplete sign-out survives the gate (S5)", () => {
   it("keeps the notice after the native identity clears", async () => {
@@ -311,7 +384,7 @@ describe("an incomplete sign-out survives the gate (S5)", () => {
     await press(harness, "Try again");
 
     // The retry is the same sign-out the screen performs, not a second one: the same provider
-    // transition, and the same `signOutAndClearCache` sequence around it.
+    // transition, and the same `runSignOutSequence` sequence around it.
     expect(script.calls.signOut).toBe(2);
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
     expect(notice(harness)).toBe(INCOMPLETE);
@@ -441,5 +514,121 @@ describe("one sign-out across the two controls (R1-003)", () => {
     expect(cacheDrops.reset.mock.calls.length).toBe(dropsBefore + 1);
     expect(notice(harness)).toBeNull();
     expect(isRendered(harness, SettingsScreen)).toBe(false);
+  });
+});
+
+/**
+ * The whole sequence is one run, not only the provider transition (R1-003).
+ *
+ * The review measured the residual exactly: the provider's flag drops when its transition
+ * settles, and the sequence still has the cache drop to do, so a press on the *other* control
+ * inside that window started a second sequence — two service calls and two cache drops for what
+ * the person believes is one sign-out, in both surface orders. The provider cannot close that
+ * window, because it has no fact to read in it; the sequence can, because the window is inside
+ * the sequence.
+ *
+ * These cases reproduce the verifier's probe: a notice is seeded so both controls are on screen,
+ * the cache drop is held open, and the other control is pressed inside the window. One service
+ * call, one cache drop, one outcome, reported once.
+ */
+describe("one sign-out sequence across the two controls (R1-003)", () => {
+  /** An unreachable revoke that keeps the identity, so both controls stay on screen. */
+  const KEEPS_IDENTITY: SessionRevoke = {
+    revoke: "unreachable",
+    revokeError: new Error("fetch failed"),
+    endsSessionOnClear: false,
+  };
+
+  /**
+   * Seeds the notice: one sign-out the server did not end, with the identity kept.
+   *
+   * Two revokes are scripted because the seed consumes the first; the second is what a second
+   * sequence would consume, so a run that asked the service twice would still find an answer
+   * instead of reporting an outcome of its own.
+   */
+  async function renderWithNotice() {
+    script.revokes = [KEEPS_IDENTITY, KEEPS_IDENTITY];
+    const shell = await renderShell();
+    await press(shell.harness, "Sign out");
+    expect(notice(shell.harness)).toBe(INCOMPLETE);
+    return shell;
+  }
+
+  it("runs one sequence when the screen's control is pressed inside the banner's cache drop", async () => {
+    const { harness, cacheDrops, resets } = await renderWithNotice();
+    const reports = captureReports();
+
+    // The pair is measured on its own: the seed above already asked the service once.
+    script.calls.signOut = 0;
+    cacheDrops.reset.mockClear();
+    cacheDrops.clear.mockClear();
+
+    resets.hold();
+    const retry = await startPress(harness, "Try again");
+    expect(script.calls.signOut).toBe(1);
+
+    // The window the review measured: the revoke has settled, the sequence is waiting on the
+    // cache drop, and no provider flag is up — the screen's control is offered again.
+    expect(controlTitled(harness, "Sign out")?.props.disabled).toBe(false);
+    expect(controlTitled(harness, "Sign out")).toBeDefined();
+
+    // Pressed inside that window, the other control joins the run that is open instead of
+    // opening a second one. The count is taken here, before the releases, so the diff says
+    // which press asked the service twice.
+    const screenPress = await startPress(harness, "Sign out");
+    const duringWindow = script.calls.signOut;
+
+    resets.release();
+    await retry.done;
+    await screenPress.done;
+    await harness.flush();
+
+    // One sequence: one service call, one cache drop, and the notice is still the one fact.
+    expect({
+      duringWindow,
+      serviceCalls: script.calls.signOut,
+      resets: cacheDrops.reset.mock.calls.length,
+      clears: cacheDrops.clear.mock.calls.length,
+    }).toEqual({ duringWindow: 1, serviceCalls: 1, resets: 1, clears: 1 });
+    // One outcome: the press that opened the run reports it, the joined press does not.
+    expect(reports.incomplete()).toBe(1);
+    expect(notice(harness)).toBe(INCOMPLETE);
+    expect(noticeCopies(harness)).toBe(1);
+  });
+
+  it("runs one sequence when the banner's retry is pressed inside the screen's cache drop", async () => {
+    const { harness, cacheDrops, resets } = await renderWithNotice();
+    const reports = captureReports();
+
+    script.calls.signOut = 0;
+    cacheDrops.reset.mockClear();
+    cacheDrops.clear.mockClear();
+
+    resets.hold();
+    const screenPress = await startPress(harness, "Sign out");
+    expect(script.calls.signOut).toBe(1);
+
+    // Same window, other order: the banner's retry is offered while the screen's sequence is
+    // still dropping the cache.
+    expect(controlTitled(harness, "Try again")).toBeDefined();
+    expect(controlTitled(harness, "Try again")?.props.disabled).toBe(false);
+
+    const retry = await startPress(harness, "Try again");
+    const duringWindow = script.calls.signOut;
+
+    resets.release();
+    await screenPress.done;
+    await retry.done;
+    await harness.flush();
+
+    expect({
+      duringWindow,
+      serviceCalls: script.calls.signOut,
+      resets: cacheDrops.reset.mock.calls.length,
+      clears: cacheDrops.clear.mock.calls.length,
+    }).toEqual({ duringWindow: 1, serviceCalls: 1, resets: 1, clears: 1 });
+    expect(reports.incomplete()).toBe(1);
+    expect(notice(harness)).toBe(INCOMPLETE);
+    expect(noticeCopies(harness)).toBe(1);
   });
 });
