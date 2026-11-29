@@ -1,9 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin, bearer } from "better-auth/plugins";
-import { authSchema, userNameAndEmailSchema } from "@myself/shared";
+import {
+  authSchema,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  passwordContentSchema,
+  userNameAndEmailSchema,
+} from "@myself/shared";
 import { APP_DEEP_LINK_ORIGINS, type AppConfig } from "./config";
 import { createDb } from "./infrastructure/persistence/client";
 import {
@@ -70,6 +76,53 @@ function dispatchBackgroundTask(promise: Promise<unknown>): void {
   promise.catch((error: unknown) => {
     console.error("[auth] Background task failed:", error);
   });
+}
+
+/**
+ * The password-setting endpoints this app has a form for (S4), and the field each body
+ * carries the password in.
+ *
+ * Sign-up creates the credential and the reset replaces it, so both must refuse what the
+ * form refuses: a reset that set a password the sign-in form will not submit would leave
+ * the same unenterable account sign-up used to leave. No other endpoint is listed because
+ * no other endpoint has a form behind it; a future password surface belongs here, with the
+ * same rule.
+ */
+const PASSWORD_SETTING_ENDPOINTS: Readonly<Record<string, string>> = {
+  "/sign-up/email": "password",
+  "/reset-password": "newPassword",
+};
+
+/**
+ * Refuses a password with no content at the endpoints that set a credential (S4).
+ *
+ * The length bounds are already enforced by `emailAndPassword.minPasswordLength` /
+ * `maxPasswordLength` below, with Better Auth's own error codes, which the client maps to
+ * the app's wording. This adds the one rule the library does not have: a password must
+ * carry at least one non-whitespace character. The value itself is never trimmed here or
+ * anywhere else — a leading or trailing space is part of the secret.
+ *
+ * Presence and type are left to each endpoint's own body schema; this hook answers only
+ * the content question, so a missing password still fails the way it always did.
+ */
+function assertValidPasswordContent(path: string, body: unknown): void {
+  const field = PASSWORD_SETTING_ENDPOINTS[path];
+  if (!field || typeof body !== "object" || body === null) {
+    return;
+  }
+
+  const password = (body as Record<string, unknown>)[field];
+  if (typeof password !== "string") {
+    return;
+  }
+
+  const parsed = passwordContentSchema.safeParse(password);
+  if (!parsed.success) {
+    throw new APIError("BAD_REQUEST", {
+      message:
+        parsed.error.issues[0]?.message ?? "Invalid password: expected content",
+    });
+  }
 }
 
 /**
@@ -285,6 +338,11 @@ export function createAuth(config: AppConfig) {
     }),
     emailAndPassword: {
       enabled: true,
+      // S4: the bounds are the shared rule's (`packages/shared/src/modules/auth/password.ts`),
+      // stated rather than inherited. They happen to equal the library's defaults, but the
+      // client's 8..128 comes from the same constants, so the two cannot drift.
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
       // S2: completing a reset revokes every session of that user. Independent of the
       // sender, so it stays on in a deployment that has no email vendor yet.
       revokeSessionsOnPasswordReset: true,
@@ -327,6 +385,14 @@ export function createAuth(config: AppConfig) {
     account: {
       encryptOAuthTokens,
       accountLinking: ACCOUNT_LINKING_POLICY,
+    },
+    // S4: the content rule the forms apply, applied here too, before any endpoint reads
+    // the password. This is the hook that keeps sign-up from creating an account whose
+    // password the sign-in form refuses.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        assertValidPasswordContent(ctx.path, ctx.body);
+      }),
     },
     databaseHooks: {
       user: {

@@ -11,6 +11,7 @@ import {
   entityIdSchema,
   session,
   user,
+  verification,
 } from "@myself/shared";
 import { createApp } from "../../app";
 import { AppConfig } from "../../config";
@@ -467,6 +468,131 @@ describe("POST /api/auth/* over HTTP (S1)", () => {
       ),
     );
     expect(getRes.status).toBe(200);
+  });
+
+  it("refuses a password made only of whitespace at sign-up and stores nothing (S4)", async () => {
+    const before = await db.select().from(user);
+
+    // Sign-up used to accept this shape on its 8..128 length rule alone, while the
+    // sign-in form refuses it ("Password is required"): an account that could be
+    // created and never entered. The server now applies the same rule as the form.
+    const res = await app.request(
+      jsonRequest("/api/auth/sign-up/email", {
+        email: "spaces.only@example.com",
+        password: "        ",
+        name: "Spaces Only",
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { message?: string };
+    expect(body.message).toBe("Password cannot be only whitespace.");
+
+    const after = await db.select().from(user);
+    expect(after.length).toBe(before.length);
+    expect(after.some((row) => row.email === "spaces.only@example.com")).toBe(
+      false,
+    );
+  });
+
+  it("keeps the spaces around an accepted password and signs in only with them (S4)", async () => {
+    const password = " correct-horse-battery ";
+    const email = "spaced.secret@example.com";
+
+    const signUp = await app.request(
+      jsonRequest("/api/auth/sign-up/email", {
+        email,
+        password,
+        name: "Spaced Secret",
+      }),
+    );
+    expect(signUp.status).toBe(200);
+
+    // The submitted value is the secret, surrounding spaces included: nothing trims it.
+    const exact = await app.request(
+      jsonRequest("/api/auth/sign-in/email", { email, password }),
+    );
+    expect(exact.status).toBe(200);
+
+    const trimmed = await app.request(
+      jsonRequest("/api/auth/sign-in/email", {
+        email,
+        password: password.trim(),
+      }),
+    );
+    expect(trimmed.status).toBe(401);
+  });
+
+  it("holds the 8..128 character boundaries of the shared rule (S4)", async () => {
+    const signUp = (email: string, password: string) =>
+      app.request(
+        jsonRequest("/api/auth/sign-up/email", {
+          email,
+          password,
+          name: "Boundary",
+        }),
+      );
+
+    expect((await signUp("boundary.min@example.com", "12345678")).status).toBe(
+      200,
+    );
+    const tooShort = await signUp("boundary.short@example.com", "1234567");
+    expect(tooShort.status).toBe(400);
+    expect(JSON.stringify(await tooShort.json())).toContain(
+      "Password too short",
+    );
+
+    expect(
+      (await signUp("boundary.max@example.com", "x".repeat(128))).status,
+    ).toBe(200);
+    const tooLong = await signUp("boundary.long@example.com", "x".repeat(129));
+    expect(tooLong.status).toBe(400);
+    expect(JSON.stringify(await tooLong.json())).toContain("Password too long");
+  });
+
+  it("refuses the same shape when a reset sets the password (S4)", async () => {
+    const email = "reset.spaces@example.com";
+    const password = "reset-before-password";
+    const signUp = await app.request(
+      jsonRequest("/api/auth/sign-up/email", {
+        email,
+        password,
+        name: "Reset Spaces",
+      }),
+    );
+    expect(signUp.status).toBe(200);
+    const created = (await signUp.json()) as { user: { id: string } };
+
+    // The reset form on the client applies the sign-up rule, so the server must too
+    // (S4). The token is seeded directly: driving the development outbox is S16's
+    // own suite, and this test is about the rule, not about the email.
+    const token = "reset-token-for-the-whitespace-case";
+    const now = new Date();
+    await db.insert(verification).values({
+      id: crypto.randomUUID(),
+      identifier: `reset-password:${token}`,
+      value: created.user.id,
+      expiresAt: new Date(now.getTime() + 60_000),
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const res = await app.request(
+      jsonRequest("/api/auth/reset-password", {
+        newPassword: "        ",
+        token,
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { message?: string }).message).toBe(
+      "Password cannot be only whitespace.",
+    );
+
+    // The refused reset changed nothing: the previous secret still signs in.
+    const unchanged = await app.request(
+      jsonRequest("/api/auth/sign-in/email", { email, password }),
+    );
+    expect(unchanged.status).toBe(200);
   });
 
   it("refuses the kept admin endpoints without an admin session", async () => {

@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { APIError } from "better-auth/api";
 import { decryptOAuthToken, setTokenUtil } from "better-auth/oauth2";
-import { DateTime, type EntityId, entityIdSchema, User } from "@myself/shared";
+import {
+  DateTime,
+  type EntityId,
+  entityIdSchema,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  User,
+} from "@myself/shared";
 import {
   APP_DEEP_LINK_ORIGINS,
   AppConfig,
@@ -111,6 +118,20 @@ describe("Better Auth instance (S1, S14)", () => {
     const pluginIds = (auth.options.plugins ?? []).map((plugin) => plugin.id);
     expect(pluginIds).toContain("bearer");
     expect(pluginIds).toContain("admin");
+  });
+
+  it("takes the password bounds from the shared rule (S4)", () => {
+    const auth = createAuth(testConfig({ AUTH_SECRET: "secret" }));
+
+    // One owner for the numbers: the library's own defaults happen to be 8 and 128
+    // today, but the rule the forms apply is the shared schema, so the server states
+    // it from there instead of inheriting it.
+    expect(auth.options.emailAndPassword?.minPasswordLength).toBe(
+      PASSWORD_MIN_LENGTH,
+    );
+    expect(auth.options.emailAndPassword?.maxPasswordLength).toBe(
+      PASSWORD_MAX_LENGTH,
+    );
   });
 
   it("passes the secret and base URL through to Better Auth", () => {
