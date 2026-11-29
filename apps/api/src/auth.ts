@@ -95,7 +95,11 @@ function dispatchBackgroundTask(promise: Promise<unknown>): void {
  * plain 404 over HTTP and cannot be listed here. Should a client surface ever drive it, its
  * rule is the same one and this is where it belongs.
  */
-const PASSWORD_SETTING_ENDPOINTS: Readonly<Record<string, string>> = {
+/**
+ * Exported for the suite that pins its contents: adding a path here without a matching
+ * behaviour test is exactly the mistake that left `/change-password` unguarded.
+ */
+export const PASSWORD_SETTING_ENDPOINTS: Readonly<Record<string, string>> = {
   "/sign-up/email": "password",
   "/reset-password": "newPassword",
   "/change-password": "newPassword",

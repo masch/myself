@@ -81,3 +81,11 @@ Checks (all green): `make check-types` 3/3 packages; `make check-lint` 3/3, 0 er
 Checks: `make check-types` 3/3; `make check-lint` 3/3, 0 errors, the same 16 pre-existing mobile warnings; `make check-format` clean; `make check-tests` **1423 pass / 0 fail** (shared 111, api 247, mobile 1065).
 
 **A pattern worth writing down, since it cost two rounds.** Fencing is about _ownership of a write_, and the two things this provider writes are not the same kind of fact: an identity belongs to whichever transition is newest, a failed revoke belongs to the person using the app. Applying one rule to both produced a state nobody could see and nobody could fix from the screen.
+
+**L8** (the last advisory of that pass — `R3-002` — and the receipt for `d352982`'s own review.)
+
+`PASSWORD_SETTING_ENDPOINTS` is keyed by path and nothing pinned its contents, which is the shape that let `/change-password` escape: an endpoint can be added to the map without anyone proving it refuses a content-free password, and nothing goes red. The map is exported now and its contents are asserted exactly, so adding a path is a deliberate act that fails the suite until a case for it exists. The case does not prove a behaviour test exists — it makes its absence a decision someone has to make on purpose, which is the most an assertion can do about coverage.
+
+`d352982` also got its own native review, `review-0fca7d828adcc69d`, approved and burned with no advisory findings: the boundary between "the identity belongs to the newest transition" and "the failed revoke belongs to the person" was reviewed by an outside lens and held.
+
+Checks: `make check-types` 3/3; `make check-lint` 3/3, 0 errors, the same 16 pre-existing mobile warnings; `make check-format` clean; `make check-tests` **1424 pass / 0 fail** (shared 111, api 248, mobile 1065).

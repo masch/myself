@@ -14,6 +14,7 @@ import {
   verification,
 } from "@myself/shared";
 import { createApp } from "../../app";
+import { PASSWORD_SETTING_ENDPOINTS } from "../../auth";
 import { AppConfig } from "../../config";
 import {
   createDb,
@@ -593,6 +594,19 @@ describe("POST /api/auth/* over HTTP (S1)", () => {
       jsonRequest("/api/auth/sign-in/email", { email, password }),
     );
     expect(unchanged.status).toBe(200);
+  });
+
+  it("names every password-setting endpoint, so a new surface cannot escape the guard", () => {
+    // The gap this catches is not behaviour, it is coverage: the guard is keyed by path, so
+    // an endpoint added to the map without a case exercising it is an endpoint nobody
+    // proved refuses a content-free password — which is how `/change-password` escaped.
+    // Adding a path here is now a deliberate act that fails this assertion until the path
+    // below has a test of its own.
+    expect(Object.keys(PASSWORD_SETTING_ENDPOINTS).sort()).toEqual([
+      "/change-password",
+      "/reset-password",
+      "/sign-up/email",
+    ]);
   });
 
   it("refuses a password made only of whitespace when a session changes it (S4)", async () => {
