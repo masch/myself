@@ -9,6 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
+import {
+  createSessionGeneration,
+  type SessionOperation,
+} from "@/infrastructure/auth/session-generation";
 import { sessionService } from "@/infrastructure/auth/session-service-instance";
 import type {
   SessionRestore,
@@ -37,7 +41,22 @@ import type {
  * invalidates any restore still in flight, and every path out of the loading state clears
  * the flag. Without that, a restore that settled late could reauthenticate the provider
  * after the user signed out, or overwrite the identity a sign-in had just established (L37).
+ *
+ * Since T1 the same notion covers two auth transitions overlapping each other (`S1`): an
+ * operation that answers after a newer one started writes no identity at all, whichever of
+ * the two settles last. The guard is `session-generation.ts`; this provider holds its own
+ * instance because its transitions are the outermost ones the app starts.
  */
+/**
+ * What the app has to say after a sign-out the server did not end (S5).
+ *
+ * The message is carried with the state because it is the same sentence wherever it is
+ * shown: the fact is about the session, not about the screen that asked for the sign-out.
+ */
+export interface SignOutProblem {
+  message: string;
+}
+
 export interface SessionContextValue {
   /** The signed-in identity, or `null` when nobody is signed in. */
   user: SessionUser | null;
@@ -48,6 +67,19 @@ export interface SessionContextValue {
    * deadline or a server-side failure. The token is kept and the gate offers a retry.
    */
   restoreProblem: SessionRestoreProblem | null;
+  /**
+   * Set when the last sign-out could not end the session on the server (S5).
+   *
+   * Whether the identity survives that is the store's answer (see {@link signOut}), so the
+   * notice cannot live on the screen that asked: on native the identity goes with the token,
+   * the gate closes the app branch and that screen is unmounted with it. The fact is kept
+   * here, where it survives both, and the root layout renders it as a sibling of the gate. It
+   * is cleared by the sign-out that does reach the server, and by the next identity (a sign-in,
+   * a sign-up) or a reset that ended the session. It is deliberately not persisted: once the
+   * credential is gone nothing on this device can still end that session, and the next restore
+   * is what judges what is stored.
+   */
+  signOutProblem: SignOutProblem | null;
   signIn: (input: SignInInput) => Promise<void>;
   signUp: (input: SignUpInput) => Promise<void>;
   /**
@@ -55,11 +87,26 @@ export interface SessionContextValue {
    *
    * The identity is dropped once the session ended here, unless the store it was cleared from
    * says that clearing did not end the session (T2 follow-up, `S3`): on the web the browser
-   * owns the cookie, the session is still live, and the screen that says so needs the tree to
-   * stay up. That answer is the store's, never the platform's, and a store that cannot say it
-   * loses the identity like a native one does.
+   * owns the cookie, the session is still live, and the tree that says so has to stay up. That
+   * answer is the store's, never the platform's, and a store that cannot say it loses the
+   * identity like a native one does.
+   *
+   * A revoke that never reached the server also sets {@link SessionContextValue.signOutProblem}
+   * (S5), whatever the identity did: the notice belongs to the app, not to the screen that
+   * asked, so it is still there after the branch that screen lived in has closed.
    */
   signOut: () => Promise<SessionRevoke | void>;
+  /**
+   * Stops presenting the identity without asking the server (S6).
+   *
+   * A completed password reset revokes every session of the account on the server (`S6`), so
+   * the client is holding an identity it can no longer prove. This is not a sign-out: there is
+   * nothing to revoke and nothing to report — the server already ended the session — so it
+   * performs no request and produces no notice. The stored token is left for the next restore
+   * to judge: the service clears a credential the server rejects, and clearing it here would be
+   * a store write this provider does not own.
+   */
+  endSession: () => void;
   /** Runs the restore again from the retry state (T6c `M1`, `M2`). */
   retryRestore: () => void;
   /** Leaves the retry state for the auth tree, for a user who would rather sign in. */
@@ -69,6 +116,16 @@ export interface SessionContextValue {
 /** Message for the one failure the service itself cannot classify. */
 const RESTORE_FAILED_MESSAGE =
   "Your session could not be restored. Try again, or sign in again.";
+
+/**
+ * The sentence the app shows while a session it could not end is still live (S5).
+ *
+ * The same on every platform on purpose: a device that dropped its token while the server
+ * kept the session has the same live session waiting for its expiry, so saying "signed out"
+ * would be untrue there too.
+ */
+const SIGN_OUT_INCOMPLETE_MESSAGE =
+  "Your session may still be active: the server could not be reached to end it.";
 
 /**
  * How the provider hears that the app came back to the foreground (T6c `m6`).
@@ -108,19 +165,25 @@ export function SessionProvider({
   const [isLoading, setIsLoading] = useState(true);
   const [restoreProblem, setRestoreProblem] =
     useState<SessionRestoreProblem | null>(null);
+  // The one fact the app reports about a sign-out the server did not end (S5). It lives here,
+  // not on the screen that asked, because on native the identity goes away with the token and
+  // that screen is unmounted before it could say anything.
+  const [signOutProblem, setSignOutProblem] = useState<SignOutProblem | null>(
+    null,
+  );
   // A restore that settles after unmount must not write state; the flag covers every
   // write below, including the loading flag itself.
   const isActive = useRef(true);
-  // The newest restore is the only one allowed to write state (T6c `R3-1`). Retry presses
-  // can overlap, and a slow earlier attempt settling after a later one authenticated used
-  // to drop the gate back to `unavailable`, so the outcome depended on settlement order.
-  const restoreGeneration = useRef(0);
+  // The one notion of which transition is current (T1 `S1`). Restores used to be the only
+  // thing guarded here; sign-in, sign-up and sign-out now begin operations on it too, so a
+  // transition that settles late cannot write an identity a newer one owns.
+  const generation = useMemo(() => createSessionGeneration(), []);
 
   /** Writes one restore outcome into state, unless it is no longer the current one. */
   const applyOutcome = useCallback(
-    (outcome: SessionRestore, generation: number) => {
+    (outcome: SessionRestore, operation: SessionOperation) => {
       if (!isActive.current) return;
-      if (generation !== restoreGeneration.current) return;
+      if (!operation.isCurrent) return;
 
       if (outcome.status === "authenticated") {
         setUser(outcome.user);
@@ -139,25 +202,24 @@ export function SessionProvider({
   );
 
   /**
-   * Makes every restore still in flight stale, so none of them may write state.
+   * Starts a restore and makes every other restore still in flight stale.
    *
    * A restore is judged against the credential that was stored when it started. Once that
    * credential is gone — the user signed out, or a new sign-in or sign-up replaced it —
-   * its answer describes a session nobody is using anymore, and applying it would undo
-   * the transition that superseded it. The generation is what carries that: `applyOutcome`
-   * and the revalidation both compare against it before every write.
+   * its answer describes a session nobody is using any more, and applying it would undo
+   * the transition that superseded it. Beginning an operation is what carries that: the
+   * fence it returns is compared before every write the operation makes.
+   *
+   * A retry press can overlap the attempt it replaces (T6c `R3-1`), and a slow earlier
+   * attempt settling after a later one authenticated used to drop the gate back to
+   * `unavailable`, so the outcome depended on settlement order.
    */
-  const supersedeRestores = useCallback(() => {
-    restoreGeneration.current += 1;
-  }, []);
-
   const runRestore = useCallback(() => {
     // Every start supersedes whatever is still in flight.
-    supersedeRestores();
-    const generation = restoreGeneration.current;
+    const operation = generation.begin();
 
     return service.restore().then(
-      (outcome) => applyOutcome(outcome, generation),
+      (outcome) => applyOutcome(outcome, operation),
       (error: unknown) => {
         // `restore()` reports its own failures, so reaching this means the service itself
         // is broken. It still must not open the authenticated tree, and it still offers a
@@ -169,11 +231,11 @@ export function SessionProvider({
             reason: "server-error",
             message: RESTORE_FAILED_MESSAGE,
           },
-          generation,
+          operation,
         );
       },
     );
-  }, [service, applyOutcome, supersedeRestores]);
+  }, [service, applyOutcome, generation]);
 
   useEffect(() => {
     isActive.current = true;
@@ -210,15 +272,14 @@ export function SessionProvider({
     if (!currentUser.current) return;
 
     // This check is the newest restore, so the launch and any earlier check are stale.
-    supersedeRestores();
-    const generation = restoreGeneration.current;
+    const operation = generation.begin();
 
     void service.restore().then(
       (outcome) => {
         if (!isActive.current) return;
-        if (generation !== restoreGeneration.current) return;
+        if (!operation.isCurrent) return;
         if (outcome.status === "unavailable") return;
-        applyOutcome(outcome, generation);
+        applyOutcome(outcome, operation);
       },
       (error: unknown) => {
         // A revalidation is never allowed to disturb the tree: it is a check, and the
@@ -226,7 +287,7 @@ export function SessionProvider({
         console.warn("[session] Failed to re-check the stored session:", error);
       },
     );
-  }, [service, applyOutcome, supersedeRestores]);
+  }, [service, applyOutcome, generation]);
 
   useEffect(
     () => subscribeToForeground(revalidate),
@@ -236,37 +297,55 @@ export function SessionProvider({
   const signIn = useCallback(
     async (input: SignInInput) => {
       // The identity established here is the newest one, so anything the launch restore
-      // still has in flight is stale from this point on. The loading flag is cleared on
-      // both paths: a sign-in that failed leaves the auth tree in place, not a gate stuck
-      // on `loading`.
-      supersedeRestores();
+      // still has in flight is stale from this point on — and so is any other transition
+      // that started before it (T1 `S1`). The loading flag is cleared on both paths: a
+      // sign-in that failed leaves the auth tree in place, not a gate stuck on `loading`.
+      const operation = generation.begin();
       try {
-        setUser(await service.signIn(input));
+        const signedIn = await service.signIn(input);
+        // An answer that arrives after a newer transition started describes a session the
+        // person has already moved on from, so it writes nothing: the newer one wins
+        // whichever of the two settles last (S1).
+        if (!operation.isCurrent) return;
+        setUser(signedIn);
         setRestoreProblem(null);
+        // A new identity is a new session: whatever a previous sign-out could not end is no
+        // longer the one being used (S5).
+        setSignOutProblem(null);
       } finally {
         setIsLoading(false);
       }
     },
-    [service, supersedeRestores],
+    [service, generation],
   );
 
   const signUp = useCallback(
     async (input: SignUpInput) => {
-      supersedeRestores();
+      // The same rule as a sign-in (T1 `S1`): a sign-up and a sign-in can be in flight
+      // together, and only the newer of the two may write the identity.
+      const operation = generation.begin();
       try {
-        setUser(await service.signUp(input));
+        const signedUp = await service.signUp(input);
+        if (!operation.isCurrent) return;
+        setUser(signedUp);
         setRestoreProblem(null);
+        setSignOutProblem(null);
       } finally {
         setIsLoading(false);
       }
     },
-    [service, supersedeRestores],
+    [service, generation],
   );
 
   const signOut = useCallback(async (): Promise<SessionRevoke | void> => {
     // Nothing that was in flight when sign-out started may reauthenticate the provider:
-    // a launch restore settling late would otherwise put the signed-out identity back.
-    supersedeRestores();
+    // a launch restore settling late would otherwise put the signed-out identity back, and
+    // neither may a sign-in or sign-up that started earlier (T1 `S1`).
+    //
+    // Sign-out is the one transition whose own writes are unconditional: its credential is
+    // already gone, so an identity it superseded must still go, and no check that runs
+    // while it is in flight may keep a session whose proof was just cleared.
+    generation.begin();
 
     let outcome: SessionRevoke | void;
     try {
@@ -277,13 +356,23 @@ export function SessionProvider({
       // anything, T6c `m2`), so leaving the identity up would show a session the device no
       // longer holds. The loading flag goes with it, because the restore it belonged to was
       // just invalidated and nothing else would clear it.
+      //
+      // The local clear is the half that failed, so nothing was asked of the server and this
+      // is not the live-session notice: whatever a previous attempt learned does not describe
+      // this one (S5).
       setUser(null);
       setRestoreProblem(null);
+      setSignOutProblem(null);
       setIsLoading(false);
       throw error;
     }
 
     if (outcome?.revoke === "unreachable") {
+      // The server never ended the session, and that is a fact about the session rather than
+      // about this screen (S5): record it before deciding on the identity below, because the
+      // notice has to survive the identity going away.
+      setSignOutProblem({ message: SIGN_OUT_INCOMPLETE_MESSAGE });
+
       if (outcome.endsSessionOnClear === false) {
         // The server never ended the session and the store says clearing the token did not
         // either — the browser cookie on web — so this is not a completed sign-out (T2, S3):
@@ -296,15 +385,31 @@ export function SessionProvider({
       // The store says clearing the token ended the session, or it cannot say. Keeping an
       // identity whose only credential was just removed would show a signed-in tree that
       // every request answers 401 to, so the safe reading of an unknown wins: the identity
-      // goes with the token (S3). Telling the truth about the live server session is the
-      // screen's job and outlives this decision.
+      // goes with the token (S3). Telling the truth about the live server session outlives this
+      // decision, which is why it was recorded above rather than on the screen that asked.
+    } else {
+      // Any other outcome — the server ended the session, or the service reported nothing at
+      // all — leaves nothing to warn about, so a notice an earlier attempt left up goes away.
+      setSignOutProblem(null);
     }
 
     setUser(null);
     setRestoreProblem(null);
     setIsLoading(false);
     return outcome;
-  }, [service, supersedeRestores]);
+  }, [service, generation]);
+
+  const endSession = useCallback(() => {
+    // The session ended on the server, and nothing still in flight may put the identity back:
+    // this is the newest transition, so a restore that judged the old credential writes
+    // nothing (T1 `S1`).
+    generation.begin();
+    setUser(null);
+    setRestoreProblem(null);
+    // A completed reset leaves no live session of this account to warn about.
+    setSignOutProblem(null);
+    setIsLoading(false);
+  }, [generation]);
 
   const retryRestore = useCallback(() => {
     // Set here, not in the effect that calls the restore: the launch already starts
@@ -323,9 +428,11 @@ export function SessionProvider({
       user,
       isLoading,
       restoreProblem,
+      signOutProblem,
       signIn,
       signUp,
       signOut,
+      endSession,
       retryRestore,
       signInAnyway,
     }),
@@ -333,9 +440,11 @@ export function SessionProvider({
       user,
       isLoading,
       restoreProblem,
+      signOutProblem,
       signIn,
       signUp,
       signOut,
+      endSession,
       retryRestore,
       signInAnyway,
     ],

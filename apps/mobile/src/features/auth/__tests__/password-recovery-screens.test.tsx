@@ -59,6 +59,8 @@ mock.module("@/infrastructure/auth/password-reset-service-instance", () => ({
 }));
 
 const { SessionProvider } = await import("@/context/session-context");
+const { useSession } = await import("@/context/session-context");
+type SessionContextValue = ReturnType<typeof useSession>;
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -68,6 +70,7 @@ let ForgotPasswordScreen: React.ComponentType<{
 let ResetPasswordScreen: React.ComponentType<{
   service?: PasswordResetService;
   params?: Params;
+  navigate?: (href: string) => void;
 }>;
 let VerifyEmailScreen: React.ComponentType<{ params?: Params }>;
 
@@ -120,6 +123,45 @@ function harnessFor(element: React.ReactElement) {
     <SessionProvider service={unusedService}>{element}</SessionProvider>,
   );
   return harness;
+}
+
+/** The identity a signed-in visit to the reset link already has. */
+const SIGNED_IN = {
+  id: "e0000000-0000-4000-8000-000000000001",
+  name: "My self",
+  email: "myself@example.com",
+  role: "user",
+};
+
+/**
+ * Renders a screen for a person who is already signed in, and reports who the provider says
+ * they are: a completed reset changes that answer, and the gate reads it (S6).
+ */
+function harnessSignedIn(element: React.ReactElement) {
+  const service: SessionService = {
+    ...unusedService,
+    async restore() {
+      return { status: "authenticated", user: SIGNED_IN };
+    },
+  };
+  const seen: SessionContextValue[] = [];
+  function Probe() {
+    seen.push(useSession());
+    return null;
+  }
+
+  const harness = createHookHarness();
+  harness.render(
+    <SessionProvider service={service}>
+      <Probe />
+      {element}
+    </SessionProvider>,
+  );
+
+  return {
+    harness,
+    user: () => seen[seen.length - 1]?.user ?? null,
+  };
 }
 
 function fill(
@@ -347,6 +389,65 @@ describe("reset password (S2, S13)", () => {
     await press(harness, "Set new password");
 
     expect(textAt(harness, "auth-error")).toContain("no longer valid");
+  });
+
+  /**
+   * The reset ends every session on the server, including this one (S6).
+   *
+   * Arriving at the link while signed in used to leave the client holding an identity whose
+   * sessions the server had just revoked — and the outcome's "Continue" pointed at
+   * `/sign-in`, a route the guarded auth branch mounts only while nobody is signed in, so the
+   * navigation named a screen that was not there. The identity has to go with the reset, and
+   * the way out has to name the route that exists for the state it leaves behind.
+   */
+  it("ends the signed-in session the server just revoked, and lands the way out on the sign-in form", async () => {
+    const { service, calls } = fakeResetService({
+      complete: { status: "reset" },
+    });
+    const targets: string[] = [];
+    const { harness, user } = harnessSignedIn(
+      <ResetPasswordScreen
+        service={service}
+        params={{ token: "the-token" }}
+        navigate={(href) => targets.push(href)}
+      />,
+    );
+    await harness.flush();
+    expect(user()).toEqual(SIGNED_IN);
+
+    fill(harness, "New password", "a-long-enough-password");
+    await press(harness, "Set new password");
+
+    expect(calls.complete).toHaveLength(1);
+    // Signed out locally, which is what puts the gate on the branch that mounts `/sign-in`:
+    // the route the outcome's Continue action names.
+    expect(user()).toBeNull();
+
+    await press(harness, "Continue");
+    expect(targets).toEqual(["/sign-in"]);
+  });
+
+  it("keeps the signed-in session when the reset did not complete", async () => {
+    const { service } = fakeResetService({
+      complete: {
+        status: "failed",
+        message:
+          "This reset link is no longer valid: it may have expired or already have been used. Request a new one.",
+      },
+    });
+    const { harness, user } = harnessSignedIn(
+      <ResetPasswordScreen
+        service={service}
+        params={{ token: "used-token" }}
+      />,
+    );
+    await harness.flush();
+
+    fill(harness, "New password", "a-long-enough-password");
+    await press(harness, "Set new password");
+
+    // Nothing was revoked, so the identity the person is using is still theirs.
+    expect(user()).toEqual(SIGNED_IN);
   });
 });
 

@@ -12,11 +12,17 @@ import type {
  * Sign-out on the settings screen (T2, S3, S5).
  *
  * S5 asks for the sign-out rule to be pinned through the surface a person uses, so these
- * cases press the control the screen renders rather than calling the sequence function:
- * a sign-out the server did not end has to read as "your session may still be active" on
- * the screen, with one control that asks again, and a sign-out the server did end must be
- * left exactly as ordinary as it was. A static render cannot press anything and never runs
- * the state the answer lands in, so the screen is driven through the hook harness.
+ * cases press the control the screen renders rather than calling the sequence function: the
+ * press has to reach the sign-out sequence, publish what the server did, and leave the screen
+ * as ordinary as it was when the server ended the session. A static render cannot press
+ * anything and never runs the state the answer lands in, so the screen is driven through the
+ * hook harness.
+ *
+ * Since T3 the notice itself is not one of this screen's children (S5): the provider keeps the
+ * outcome so it survives the gate unmounting the screen, and the root layout renders it. What
+ * these cases assert is therefore the screen's half — the press, the cache, and the state it
+ * publishes — while the visible notice and its retry are pinned in
+ * `app/__tests__/session-gate-layout.test.tsx`.
  */
 mock.module("expo-sqlite", () => ({
   useSQLiteContext: () => ({}),
@@ -54,7 +60,7 @@ mock.module("@/infrastructure/auth/session-service-instance", () => ({
 const { SessionProvider, useSession } =
   await import("@/context/session-context");
 type SessionContextValue = ReturnType<typeof useSession>;
-const { ChipButton, ThemedText } = await import("@/components");
+const { ChipButton } = await import("@/components");
 const { default: SettingsScreen } = await import("../(tabs)/settings");
 
 /**
@@ -99,7 +105,15 @@ function createProbe() {
   }
   return {
     Probe,
+    latest(): SessionContextValue {
+      const last = seen[seen.length - 1];
+      if (!last) throw new Error("The probe never rendered");
+      return last;
+    },
     user: (): SessionUser | null => seen[seen.length - 1]?.user ?? null,
+    /** What the shell renders its notice from (S5). */
+    problem: (): string | null =>
+      seen[seen.length - 1]?.signOutProblem?.message ?? null,
   };
 }
 
@@ -156,23 +170,16 @@ function titles(harness: ReturnType<typeof createHookHarness>): string[] {
 }
 
 /** What the screen says about an unfinished sign-out, or `null` when it says nothing. */
-function notice(harness: ReturnType<typeof createHookHarness>): string | null {
-  const element = harness
-    .components()
-    .find(
-      (component) =>
-        component.type === ThemedText &&
-        component.props.testID === "sign-out-incomplete",
-    );
-  return element ? String(element.props.children) : null;
+function notice(probe: ReturnType<typeof createProbe>): string | null {
+  return probe.problem();
 }
 
-describe("settings sign-out (T2, S3)", () => {
-  it("says the session may still be active instead of reporting a sign-out", async () => {
+describe("settings sign-out (T2, S3, S5)", () => {
+  it("publishes the incomplete sign-out the shell reports, instead of reading as one that finished", async () => {
     const { service, calls } = createService([
       { revoke: "unreachable", revokeError: new Error("fetch failed") },
     ]);
-    const { harness, queryClient } = renderSettings(service);
+    const { harness, queryClient, probe } = renderSettings(service);
     await harness.flush();
 
     // A cached answer for the identity that is leaving.
@@ -182,45 +189,46 @@ describe("settings sign-out (T2, S3)", () => {
     await press(harness, "Sign out");
 
     expect(calls.signOut).toBe(1);
-    expect(notice(harness)).toBe(
+    // The state the root layout renders its notice from (S5). It lives in the provider
+    // because this screen is unmounted on native the moment the identity goes.
+    expect(notice(probe)).toBe(
       "Your session may still be active: the server could not be reached to end it.",
     );
-    // The ordinary affordance is replaced, not merely annotated: what the screen offers is
-    // the retry, so nothing on it reads as a finished sign-out.
-    expect(titles(harness)).not.toContain("Sign out");
-    expect(titles(harness)).toContain("Try again");
+    // The screen keeps its one control, which is the same sign-out: the retry the shell
+    // offers is this press, and nothing on the screen reads as a finished sign-out.
+    expect(titles(harness)).toContain("Sign out");
+    expect(titles(harness)).not.toContain("Try again");
     // The cache belonged to the identity that is leaving, so it is gone either way.
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
 
-  it("asks the same sign-out again from the retry control", async () => {
+  it("asks the same sign-out again from the same control", async () => {
     const { service, calls } = createService([
       { revoke: "unreachable", revokeError: new Error("fetch failed") },
       { revoke: "revoked" },
     ]);
-    const { harness } = renderSettings(service);
+    const { harness, probe } = renderSettings(service);
     await harness.flush();
 
     await press(harness, "Sign out");
-    await press(harness, "Try again");
+    expect(notice(probe)).not.toBeNull();
+    await press(harness, "Sign out");
 
     expect(calls.signOut).toBe(2);
-    // This time the server ended the session, so the warning and the retry go away and the
-    // screen is back to its ordinary sign-out control.
-    expect(notice(harness)).toBeNull();
+    // This time the server ended the session, so the warning goes away.
+    expect(notice(probe)).toBeNull();
     expect(titles(harness)).toContain("Sign out");
-    expect(titles(harness)).not.toContain("Try again");
   });
 
   it("shows the ordinary outcome and no warning when the server ended the session", async () => {
     const { service, calls } = createService([{ revoke: "revoked" }]);
-    const { harness } = renderSettings(service);
+    const { harness, probe } = renderSettings(service);
     await harness.flush();
 
     await press(harness, "Sign out");
 
     expect(calls.signOut).toBe(1);
-    expect(notice(harness)).toBeNull();
+    expect(notice(probe)).toBeNull();
     expect(titles(harness)).toContain("Sign out");
     expect(titles(harness)).not.toContain("Try again");
   });
@@ -239,7 +247,7 @@ describe("settings sign-out and the storage capability (S3, S5)", () => {
   const INCOMPLETE =
     "Your session may still be active: the server could not be reached to end it.";
 
-  it("keeps the session and offers the retry when clearing does not end it", async () => {
+  it("keeps the session and publishes the notice when clearing does not end it", async () => {
     const { service, calls } = createService([
       {
         revoke: "unreachable",
@@ -253,11 +261,11 @@ describe("settings sign-out and the storage capability (S3, S5)", () => {
     await press(harness, "Sign out");
 
     expect(calls.signOut).toBe(1);
-    expect(notice(harness)).toBe(INCOMPLETE);
-    expect(titles(harness)).toContain("Try again");
-    // The session is still the one the person is using, so the screen reporting it has to
-    // still be there to report it.
+    expect(notice(probe)).toBe(INCOMPLETE);
+    // The session is still the one the person is using, so the tree that reports it has to
+    // stay up — and the notice is the shell's, not this screen's (S5).
     expect(probe.user()).toEqual(USER);
+    expect(titles(harness)).toContain("Sign out");
   });
 
   it("drops the session it cannot prove, and still says the server's may be live", async () => {
@@ -278,8 +286,8 @@ describe("settings sign-out and the storage capability (S3, S5)", () => {
     // The identity goes, because the device cleared the only credential it had and no
     // request could be proven with it any more.
     expect(probe.user()).toBeNull();
-    // And the truth still gets told: the server session may be alive until its expiry.
-    expect(notice(harness)).toBe(INCOMPLETE);
-    expect(titles(harness)).toContain("Try again");
+    // And the truth still gets told, from a surface that outlived this screen (S5): the
+    // server session may be alive until its expiry.
+    expect(notice(probe)).toBe(INCOMPLETE);
   });
 });

@@ -46,26 +46,45 @@ interface PendingRestore {
   reject: (error: Error) => void;
 }
 
+interface PendingAuth {
+  resolve: (user: SessionUser) => void;
+  reject: (error: Error) => void;
+}
+
 /**
  * A service whose `restore()` never answers on its own, so each test chooses the outcome
  * the launch sees. `signOut` can be made to reject without touching `restore`, and it can
  * be scripted to report what the server half did (`signOutRevokes`, T2).
+ *
+ * `holdAuth` makes `signIn` and `signUp` wait for the test too, which is what lets two
+ * auth transitions be in flight at the same time (T1, S1).
  */
 function createControlledService(
   options: {
     signOutRejects?: boolean;
     signOutRevokes?: (SessionRevoke | void)[];
+    holdAuth?: boolean;
   } = {},
 ) {
   const calls = { restore: 0, signOut: 0 };
   const revokes = [...(options.signOutRevokes ?? [])];
   const pendingRestores: PendingRestore[] = [];
+  const pendingAuth: PendingAuth[] = [];
+
+  /** An auth operation that answers with `USER` at once, or when the test releases it. */
+  function authenticate(): Promise<SessionUser> {
+    if (!options.holdAuth) return Promise.resolve(USER);
+    return new Promise<SessionUser>((resolve, reject) => {
+      pendingAuth.push({ resolve, reject });
+    });
+  }
+
   const service: SessionService = {
-    async signIn() {
-      return USER;
+    signIn() {
+      return authenticate();
     },
-    async signUp() {
-      return USER;
+    signUp() {
+      return authenticate();
     },
     async signOut() {
       calls.signOut += 1;
@@ -79,7 +98,7 @@ function createControlledService(
       });
     },
   };
-  return { service, calls, pendingRestores };
+  return { service, calls, pendingRestores, pendingAuth };
 }
 
 /** Captures the context value a consumer of the provider actually reads. */
@@ -134,9 +153,11 @@ function createForeground() {
 function setup(options?: {
   signOutRejects?: boolean;
   signOutRevokes?: (SessionRevoke | void)[];
+  holdAuth?: boolean;
 }) {
   const harness = createHookHarness();
-  const { service, calls, pendingRestores } = createControlledService(options);
+  const { service, calls, pendingRestores, pendingAuth } =
+    createControlledService(options);
   const probe = createProbe();
   const foreground = createForeground();
 
@@ -150,7 +171,15 @@ function setup(options?: {
     </SessionProvider>,
   );
 
-  return { harness, service, calls, pendingRestores, probe, foreground };
+  return {
+    harness,
+    service,
+    calls,
+    pendingRestores,
+    pendingAuth,
+    probe,
+    foreground,
+  };
 }
 
 describe("SessionProvider (T6c M3)", () => {
@@ -385,6 +414,64 @@ describe("sign-out and a replacement identity (L37)", () => {
   }
 });
 
+describe("two auth transitions in flight (T1, S1)", () => {
+  /** The identity the newer transition answers with; never the one `USER` names. */
+  const LATER: SessionUser = {
+    id: "e0000000-0000-4000-8000-000000000002",
+    name: "Later Person",
+    email: "later@example.com",
+    role: "user",
+  };
+
+  const transitions = [
+    {
+      name: "signIn" as const,
+      input: { email: "earlier@example.com", password: "correct horse" },
+    },
+    {
+      name: "signUp" as const,
+      input: {
+        name: "Later Person",
+        email: "later@example.com",
+        password: "correct horse",
+      },
+    },
+  ];
+
+  for (const first of transitions) {
+    for (const second of transitions) {
+      if (first.name === second.name) continue;
+
+      it(`keeps the identity the newer ${second.name} established when the earlier ${first.name} settles last`, async () => {
+        const { harness, pendingAuth, probe } = setup({ holdAuth: true });
+
+        const earlier = probe.latest()[first.name](first.input as never);
+        await harness.flush();
+        const later = probe.latest()[second.name](second.input as never);
+        await harness.flush();
+
+        // The newer operation answers first, and the identity it carries is the one the
+        // person is now using.
+        pendingAuth[1].resolve(LATER);
+        await later;
+        await harness.flush();
+        expect(probe.latest().user).toEqual(LATER);
+
+        // The earlier operation answers afterwards with a different identity. A newer
+        // transition started after it, so what it describes is a session the person has
+        // already moved on from: it may not replace the newer one, in either order.
+        pendingAuth[0].resolve(USER);
+        await earlier;
+        await harness.flush();
+
+        expect(probe.latest().user).toEqual(LATER);
+        expect(probe.latest().restoreProblem).toBeNull();
+        expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+      });
+    }
+  }
+});
+
 describe("sign-out and the server half (T2, S3)", () => {
   it("keeps the session up when the server could not end it, and hands the answer back", async () => {
     const failure = new Error("fetch failed");
@@ -559,6 +646,70 @@ describe("sign-out and what the store says clearing did (S3, S5)", () => {
       expect(deriveSessionGate(probe.latest())).toBe("unauthenticated");
     });
   }
+});
+
+/**
+ * A completed password reset ends the session on the server (S6), so the provider has to end the
+ * one it was presenting without asking the server to do it again.
+ *
+ * The case that matters is the race: a foreground revalidation (T6c `m6`) can be in flight when
+ * the reset completes, and the answer it was judging describes a session the server just
+ * revoked. Applying it would put the signed-in tree back in front of a person whose sessions
+ * are gone.
+ */
+describe("a completed reset ends the session (S6)", () => {
+  it("drops the identity and keeps a restore still in flight from restoring it", async () => {
+    const { harness, pendingRestores, probe, foreground } = setup();
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+    expect(probe.latest().user).toEqual(USER);
+
+    // The app came back to the foreground, so a check is in flight when the reset completes.
+    foreground.fire();
+    await harness.flush();
+    expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+
+    probe.latest().endSession();
+    await harness.flush();
+
+    expect(probe.latest().user).toBeNull();
+    expect(probe.latest().isLoading).toBe(false);
+    expect(deriveSessionGate(probe.latest())).toBe("unauthenticated");
+
+    // The check was judging the credential the reset ended, so it writes nothing.
+    pendingRestores[1].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    expect(probe.latest().user).toBeNull();
+    expect(deriveSessionGate(probe.latest())).toBe("unauthenticated");
+  });
+
+  it("forgets a notice an earlier sign-out left behind", async () => {
+    const failure = new Error("fetch failed");
+    const { harness, pendingRestores, probe } = setup({
+      signOutRevokes: [
+        {
+          revoke: "unreachable",
+          revokeError: failure,
+          endsSessionOnClear: false,
+        },
+      ],
+    });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+    await probe.latest().signOut();
+    await harness.flush();
+    expect(probe.latest().signOutProblem).not.toBeNull();
+
+    probe.latest().endSession();
+    await harness.flush();
+
+    // The session those sessions belonged to is over, so there is nothing left to warn about.
+    expect(probe.latest().user).toBeNull();
+    expect(probe.latest().signOutProblem).toBeNull();
+  });
 });
 
 describe("foreground revalidation (T6c m6)", () => {

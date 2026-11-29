@@ -421,6 +421,80 @@ describe("auth client over the real API (S8 bearer transport)", () => {
       );
     });
   });
+
+  /**
+   * The stored credential belongs to the operation that issued the request (T1, S3).
+   *
+   * A session lookup and a sign-in are routinely in flight together — a restore and the
+   * person signing in — and the `set-auth-token` header of whichever response arrived last
+   * used to win. A lookup answered for the previous session must not overwrite the token
+   * of the session the person just signed into.
+   */
+  describe("a response that belongs to an older operation (S3)", () => {
+    /** The answer a session lookup gets when the server hands back a credential (S8). */
+    function sessionLookup(token: string): Response {
+      return new Response(
+        JSON.stringify({
+          session: { id: "session-id", userId: "user-id" },
+          user: { id: "user-id", name: "N", email: "n@example.com" },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            [SESSION_TOKEN_RESPONSE_HEADER]: token,
+          },
+        },
+      );
+    }
+
+    it("does not let a late session lookup overwrite the token a newer sign-in stored", async () => {
+      const { storage, state } = createStorage();
+      let release: () => void = () => {};
+      const lookupAnswered = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      let lookupToken = "token-from-the-previous-session";
+      let holdLookup = true;
+      const fetchImpl: FetchLike = async (input, init) => {
+        if (new URL(String(input)).pathname.endsWith("/get-session")) {
+          if (holdLookup) {
+            holdLookup = false;
+            await lookupAnswered;
+          }
+          return sessionLookup(lookupToken);
+        }
+        return inProcessFetch(input, init);
+      };
+
+      const api = createAuthApi({ baseUrl: BASE_URL, storage, fetchImpl });
+
+      // The lookup belongs to the session that is being replaced, so it is sent first.
+      const stale = api.getSession();
+      const signIn = await api.signInEmail({
+        email: DEMO_USER_EMAIL,
+        password: DEMO_USER_PASSWORD,
+      });
+      expect(signIn.error).toBeNull();
+      const currentToken = state.token;
+      expect(currentToken).toBeTruthy();
+
+      // The older lookup answers after the sign-in has already stored its credential.
+      release();
+      const staleLookup = await stale;
+      expect(staleLookup.user?.id).toBe("user-id");
+
+      // The write belongs to the operation that issued the request: the late one is
+      // refused, and the credential of the newer operation is still what would be sent.
+      expect(state.token).toBe(currentToken);
+
+      // Not a write that was simply turned off: the newest operation stores its own.
+      lookupToken = "token-from-the-current-session";
+      await api.getSession();
+      expect(state.token).toBe("token-from-the-current-session");
+    });
+  });
 });
 
 describe("Google ID token exchange through the auth client (S4)", () => {

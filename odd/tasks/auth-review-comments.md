@@ -1,0 +1,63 @@
+# Auth: the open PR review comments
+
+Six findings from the CodeRabbit waves on PR #170 that survived the earlier passes. Each is quoted from the review, not paraphrased, and each gets a test that fails when its rule stops holding.
+
+## Specs
+
+**S1.** `A stale sign-in or sign-up can replace the current session user` — an auth operation that finishes after a newer one started must not write the identity; the newer operation wins regardless of which resolves last.
+
+**S2.** `Do not let an old restore clear a newer session token` — a restore that judged a credential the store no longer holds must not clear the token a newer sign-in wrote. The clear is conditional on the credential still being the one that was judged.
+
+**S3.** `Fence the stored token write to the sign-in that issued it` — the token write that follows an auth response belongs to the operation that issued the request; a response for an earlier operation must not overwrite the stored token of a later one.
+
+**S4.** `Align the sign-up and sign-in rules for whitespace-only passwords` — the two forms accept the same passwords. The submitted value stays untrimmed in both schemas; whatever rule is chosen is also the server's, so an account the client can create is an account the client can enter.
+
+**S5.** `Keep the incomplete sign-out notice visible after native identity clears` — when the server revoke could not be reached and the identity is dropped because the device lost its credential, the person still sees that the sign-out is incomplete and can retry. The notice must not depend on a screen the gate unmounts.
+
+**S6.** `Clear the cached identity when a signed-in user completes a password reset` — the server revokes every session of that user, so the client must stop presenting that identity; the recovery path must end somewhere a person can actually reach, not on a route the guard leaves unmounted.
+
+## Tasks
+
+- [x] **T1** — **DONE — see L3.** Session races: S1, S2, S3. One guard for all three, in the layer that already carries the generation, rather than three separate patches. `S1`,`S2`,`S3`.
+- [x] **T2** — **DONE — see L4.** The password rule: S4, client and server together. `S4`.
+- [x] **T3** — **DONE — see L5.** The two surfaces: S5 and S6. `S5`,`S6`.
+
+## Log
+
+**L1** (the user, verbatim): `arregamos todos?` — the six open findings are fixed in this document, none deferred.
+
+**L2** (scope): the findings are quoted from the PR #170 review waves. The ones already closed by `022000d`, `61ea07c`, `fb1ffb9`, `53c6b61`, `cd1c1a1`, `8c77027` and `a188625` are not repeated here.
+
+**L3** (T1 — `S1`, `S2`, `S3`. One guard instead of three patches, in the module that already owned the notion of "which operation is current".)
+
+**The guard answers two questions, not one.** `session-generation.ts` hands out operations from a monotonic counter and each one can say `isCurrent` (has a newer operation **started**) and `mayStore` (has a newer one **settled**), plus `settle()`. The distinction is the whole point: two requests are routinely open together, and refusing a write on "started" would drop a call's own keychain failure merely because a sibling call was in flight — the `R3-001` correlation that an existing case pins. Each boundary holds its own instance (provider, session service, auth client) because their operations nest — a provider sign-in runs inside a service sign-in — and one shared counter would let a nested `begin()` stale its caller's own fence until nothing could ever be written. What they share is the rule, in one file.
+
+**S1** — the provider's `signIn`/`signUp` begin an operation and write `user` only while it is still current; sign-out begins one too, but its own writes stay unconditional, because an identity whose credential was just cleared must go. Restores and the foreground revalidation now use the same guard instead of the private `restoreGeneration` ref.
+
+**S2** — `restore()` records the credential it judges with one store read before the request, and clears only while it is still the current restore **and** the store still holds that same credential. A newer restore that proved the credential live also blocks the clear: the conservative side, since nothing provable is removed.
+
+**S3** — every auth-client `call()` begins an operation and settles it in `finally`, after the response hook, and `createTokenWrite` stores a token only while that operation `mayStore`.
+
+**Evidence.** RED, quoted in the worker's report: S1 both directions (`- "email": "later@example.com"` / `+ "email": "myself@example.com"`, **26 pass / 2 fail**); S2 (`expect(state.clears).toBe(0)` → `Received: 1`, twice, **35 / 2**); S3 (`Expected: "LV3R5…"` / `Received: "token-from-the-previous-session"`, **19 / 1**); the guard module itself failed to load before it existed. GREEN: 3 / 28 / 37 / 20 across the four suites, every pre-existing case intact — the only test edits are additive (`holdAuth`, `pendingAuth`, `deferredLookup`).
+
+**L4** (T2 — `S4`. The rule got one owner, and the direction chosen is the one that cannot leave an account nobody can enter.)
+
+**Which direction, and why.** The reviewer offered both: reject whitespace-only at sign-up, or accept it at sign-in. Accepting it would weaken the server to match a form bug; refusing it at sign-up removes the createable-but-unenterable account without making the rule looser anywhere. `packages/shared/src/modules/auth/password.ts` now owns it — bounds (8–128), the messages, `hasNonWhitespaceCharacter`, `passwordContentSchema` (content only, for the server) and `passwordSchema` (bounds + content, for the forms) — and nothing anywhere trims: a leading or trailing space is part of the secret, which the round-trip case proves by signing in with the exact value and failing with the trimmed one.
+
+**Both sides, one rule.** The mobile sign-up and reset forms validate with `passwordSchema`; the API states `minPasswordLength`/`maxPasswordLength` from the same constants and refuses content-free passwords through `hooks.before` on `/sign-up/email` and `/reset-password`, leaving the library's own `PASSWORD_TOO_SHORT`/`PASSWORD_TOO_LONG` codes and messages alone rather than replacing refusals that already worked. Sign-in stays deliberately looser — it creates nothing, and the existing "an old short password still signs in" case is the reason. `/set-password` and `/change-password` are **not** in the guard map: they have no client form behind them, a session-bearing caller could still set an all-space password there, and the map's comment says a future password surface belongs in it. That residual is named rather than hidden.
+
+**Evidence.** RED on both sides: mobile **7 pass / 2 fail** (`error: expected the form to be rejected` for eight spaces, and the differential over ten shapes), API **16 pass / 2 fail / 1 error** (`Expected: 400 / Received: 200` for both sign-up and reset, plus the shared export not existing yet). GREEN: validation 9, `routes/__tests__/auth.test.ts` 18, `__tests__/auth.test.ts` 39, shared 3, and the adjacent flow suites 15 — reset and sign-up still work with valid passwords.
+
+**L5** (T3 — `S5`, `S6`. The notice moved to the surface that outlives the screen, and a reset no longer strands the client holding an identity the server just revoked.)
+
+**S5 — the notice belongs to the shell.** The finding is exact: on native the identity clears, the app branch closes, Settings unmounts, and the notice it owned vanished with it. The fact moved to the provider (`signOutProblem`, set on an unreachable revoke **before** the identity decision so it survives the identity going, cleared by a sign-out that is not unreachable, by sign-in/sign-up, by a reset's `endSession`), and the rendering moved to `context/sign-out-notice.tsx` — the same pattern as `LocalIdentityNotice` — which `_layout.tsx` mounts as a sibling of the gate. Its "Try again" runs the same `signOutAndClearCache` sequence the screen performs: same transition, same cache drop. The kept-identity (web) case became the **same** notice rather than a screen-local twin, because one fact needs one owner and the hole was not native-only: on web the person leaving Settings also left a live session unreported. The cost is stated: it is an in-memory banner, so a relaunch loses it while the server session may survive until expiry.
+
+**S6 — a reset ends the client's session too.** The server revokes every session of the user, so the client keeping `user` meant presenting an identity that no longer exists and sending "Continue" to `/sign-in`, a route the guard does not mount while an identity is present. `SessionProvider.endSession()` (own fence, drops the identity, clears the restore problem and any notice, leaves the stored token to the next restore) is called by the reset screen **after** the request's `try`/`catch`, so a transition can never be reported as a failed reset; the outcome's action now goes through `backToAppTarget(user)`, which is `/sign-in` once the identity is gone, and the no-token path uses the same one.
+
+**Evidence.** S5 RED (**1 pass / 4 fail**) — `Expected: "Your session may still be active: the server could not be reached to end it." / Received: null` for the native drop, the single copy, the retry and its clearing, with the negative case passing throughout — and the same three failures returned when the notice component was stubbed to render `null`, so the placement is load-bearing rather than incidental. S6 RED: `Received: { id: "e0…", name: "My self", … }`, the identity the client kept. GREEN: notice 5, settings 5, session-context 30, gate layout 2, recovery screens 16.
+
+**One composition is reviewed, not executed, and that is stated.** The single line in `_layout.tsx` that mounts the notice cannot be imported by a test in a multi-file Bun run: a route file links `Stack` against the real `expo-router` once any sibling test has loaded it (`SyntaxError: Export named 'Stack' not found`), which is why the component was moved out of the route in the first place. The component, its retry and its lifecycle are executed through the shell; the mount itself is a visual review point. `test-setup.ts` was not touched.
+
+Checks (all green): `make check-types` 3/3 packages; `make check-lint` 3/3, 0 errors and the same 16 pre-existing mobile warnings; `make check-format` clean after formatting five test files; `make check-tests` **1415 pass / 0 fail** (shared 111, api 245, mobile 1059).
+
+- **Completion & Delivery**: the six findings of the PR #170 review waves that survived the earlier passes are closed, each with a test that fails when its rule stops holding, in three commits on `feat/user-authentication`. Two residuals named rather than buried: `/set-password` and `/change-password` are outside the password guard map because no client form drives them, and the shell line that mounts the sign-out notice is a visual review point because a route file cannot be imported in this test runtime.

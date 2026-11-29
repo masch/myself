@@ -13,6 +13,10 @@ import {
   type SignUpInput,
 } from "./session-service";
 import type { SessionTokenStorage } from "./session-token-storage.contract";
+import {
+  createSessionGeneration,
+  type SessionOperation,
+} from "./session-generation";
 
 /**
  * The response header that carries the session credential on every client (S8).
@@ -93,18 +97,29 @@ type TokenWriteHook = (context: { response: Response }) => Promise<void>;
  * never triggered. Per-request options are what make the correlation structural rather
  * than best-effort: `better-auth` merges them into that one request and awaits the hook
  * before the request resolves.
+ *
+ * It also carries the operation the request belongs to (T1 `S3`): the response may store
+ * its token only while no newer operation has already stored one, so a late answer for the
+ * previous session cannot overwrite the credential the person just signed into.
  */
 interface TokenWrite {
   failure: Error | null;
   onSuccess: TokenWriteHook;
 }
 
-function createTokenWrite(storage: SessionTokenStorage): TokenWrite {
+function createTokenWrite(
+  storage: SessionTokenStorage,
+  operation: SessionOperation,
+): TokenWrite {
   const write: TokenWrite = {
     failure: null,
     async onSuccess(context) {
       const token = context.response.headers.get(SESSION_TOKEN_RESPONSE_HEADER);
       if (!token) return;
+      // The store belongs to the newest operation that answered, not to the response that
+      // arrived last (S3). Read here, at the write, because the answer changes as the other
+      // calls settle.
+      if (!operation.mayStore) return;
 
       try {
         await storage.set(token);
@@ -199,6 +214,12 @@ function localStorageFailure(error: Error): AuthResult {
  *    resolves, so a sign-in never resolves before its token is persisted.
  * 2. Present that token as `Authorization: Bearer` on every request, which is what
  *    lets a native (and, until T5, a web) client resolve its session at all.
+ *
+ * It also holds the guard that decides which response may store the credential (T1 `S3`).
+ * A response belongs to the operation that issued the request, and a late one for an
+ * earlier session may not overwrite what a newer operation already stored. This instance
+ * is the client's own: the calls it fences are the innermost ones, and a counter shared
+ * with the layers above would let each of their operations stale the other's fence.
  */
 export function createAuthApi({
   baseUrl,
@@ -223,15 +244,19 @@ export function createAuthApi({
     },
   });
 
+  // Which auth response may store the credential (T1 `S3`), in call order.
+  const generation = createSessionGeneration();
+
   async function call(
-    operation: (
+    send: (
       onSuccess: TokenWriteHook,
     ) => Promise<Parameters<typeof toResult>[0]>,
   ): Promise<AuthResult> {
-    const write = createTokenWrite(storage);
+    const operation = generation.begin();
+    const write = createTokenWrite(storage, operation);
 
     try {
-      const result = toResult(await operation(write.onSuccess));
+      const result = toResult(await send(write.onSuccess));
       // A sign-in that answered but could not be remembered is a failure the user has to
       // see, even though the server part worked (T6c `m7`).
       return write.failure ? localStorageFailure(write.failure) : result;
@@ -239,6 +264,10 @@ export function createAuthApi({
       return write.failure
         ? localStorageFailure(write.failure)
         : transportFailure(error);
+    } finally {
+      // After the response hook has run and before the caller sees the answer: from here on
+      // a newer operation's token is the one the store is allowed to describe (S3).
+      operation.settle();
     }
   }
 

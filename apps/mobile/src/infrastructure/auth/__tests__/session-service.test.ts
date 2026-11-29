@@ -104,6 +104,33 @@ function createApi(overrides: Partial<AuthApiPort> = {}) {
   return { api, calls, tokens };
 }
 
+/**
+ * A `getSession` the test releases, so a restore can be in flight while the store or the
+ * service changes underneath it (T1, S2).
+ */
+function deferredLookup() {
+  let release: (result: AuthResult) => void = () => {};
+  let announce: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const answers = new Promise<AuthResult>((resolve) => {
+    release = resolve;
+  });
+
+  return {
+    /** Resolves once the restore has read the store and sent its request. */
+    started,
+    getSession(): Promise<AuthResult> {
+      announce();
+      return answers;
+    },
+    respond(result: AuthResult) {
+      release(result);
+    },
+  };
+}
+
 describe("createSessionService", () => {
   describe("signIn / signUp", () => {
     it("returns the session user on success and leaves the stored token alone", async () => {
@@ -409,6 +436,79 @@ describe("createSessionService", () => {
       });
       expect(state.clears).toBe(0);
       expect(await storage.get()).toBe("still-valid-token");
+    });
+  });
+
+  describe("restore and the credential it judged (T1, S2)", () => {
+    it("keeps the credential a newer sign-in stored while the restore was judging the old one", async () => {
+      const lookup = deferredLookup();
+      const { api } = createApi({ getSession: () => lookup.getSession() });
+      const { storage, state } = createStorage("token-from-the-old-session");
+      const service = createSessionService({ api, storage });
+
+      const restore = service.restore();
+      await lookup.started;
+
+      // The person signed out and in again while this restore was in flight, so the store
+      // holds the credential of the session they are actually using now. This is exactly
+      // the write `auth-client.ts` makes from a sign-in response.
+      await storage.set("token-from-the-new-session");
+      lookup.respond({ user: null, error: { status: 401 } });
+
+      expect(await restore).toEqual({ status: "unauthenticated" });
+      // The clear would have destroyed the credential the UI's identity depends on: signed
+      // in on screen, credential-less on the wire. It judges only the credential it read.
+      expect(state.clears).toBe(0);
+      expect(await storage.get()).toBe("token-from-the-new-session");
+    });
+
+    it("still clears the credential it judged when nothing replaced it", async () => {
+      const lookup = deferredLookup();
+      const { api } = createApi({ getSession: () => lookup.getSession() });
+      const { storage, state } = createStorage("token-from-the-only-session");
+      const service = createSessionService({ api, storage });
+
+      const restore = service.restore();
+      await lookup.started;
+      lookup.respond({ user: null, error: { status: 401 } });
+
+      expect(await restore).toEqual({ status: "unauthenticated" });
+      // The ordinary case keeps its answer: the credential that was judged is the one the
+      // store still holds, so it is the one that goes.
+      expect(state.clears).toBe(1);
+      expect(await storage.get()).toBeNull();
+    });
+
+    it("does not let a superseded restore clear the credential a newer restore kept", async () => {
+      const lookups: ReturnType<typeof deferredLookup>[] = [];
+      const { api } = createApi({
+        getSession() {
+          const lookup = deferredLookup();
+          lookups.push(lookup);
+          return lookup.getSession();
+        },
+      });
+      const { storage, state } = createStorage("token-abc");
+      const service = createSessionService({ api, storage });
+
+      const earlier = service.restore();
+      const later = service.restore();
+      // Both requests are issued by the bounded attempt, which starts on the next turn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(lookups.length).toBe(2);
+      await lookups[1].started;
+
+      // The newer restore proves the session the store holds, so the credential is live.
+      lookups[1].respond({ user: USER, error: null });
+      expect(await later).toEqual({ status: "authenticated", user: USER });
+      await lookups[0].started;
+
+      // The restore that already lost cannot clear the credential the newer one kept.
+      lookups[0].respond({ user: null, error: { status: 401 } });
+      expect(await earlier).toEqual({ status: "unauthenticated" });
+
+      expect(state.clears).toBe(0);
+      expect(await storage.get()).toBe("token-abc");
     });
   });
 

@@ -14,6 +14,7 @@ import {
   deriveSessionGate,
   type AppShellMode,
 } from "@/context/session-gate";
+import { SignOutIncompleteNotice } from "@/context/sign-out-notice";
 import { isBarterSimulationTab } from "@/features/barter/simulation-tab";
 import { initDatabase } from "@/infrastructure/persistence/database";
 import { isDatabaseInUseError } from "@/infrastructure/persistence/database-open-error";
@@ -332,15 +333,24 @@ function SessionTree() {
   const db = useSQLiteContext();
   const { user } = useSession();
   const [mirror, setMirror] = useState<LocalMirrorPhase>({ phase: "none" });
+  // A stable handler, not the setter itself: the mirror runs in an effect keyed on this prop,
+  // and an identity that changed on every render would restart the write.
+  const handleMirror = useCallback(
+    (phase: LocalMirrorPhase) => setMirror(phase),
+    [],
+  );
   const isWaitingForMirror = isMirrorPending(mirror, user);
   const notice =
     !isWaitingForMirror && mirror.phase === "settled" ? mirror.message : null;
 
   return (
     <View style={styles.appRoot}>
-      <LocalSessionUser db={db} onMirror={setMirror} />
+      <LocalSessionUser db={db} onMirror={handleMirror} />
       {isWaitingForMirror ? <SessionLoadingScreen /> : <SessionGate />}
       {notice ? <LocalIdentityNotice message={notice} /> : null}
+      {/* The sign-out notice is a sibling of the gate on purpose (S5): the branch it was
+          started from may be the one that just closed. */}
+      <SignOutIncompleteNotice />
     </View>
   );
 }

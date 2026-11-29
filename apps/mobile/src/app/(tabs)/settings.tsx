@@ -55,17 +55,14 @@ const LANGUAGES = [
 ];
 
 /**
- * What the screen says when the server could not end the session (T2, S3).
+ * What the screen says about the sign-out control itself.
  *
- * The web target is why the rule exists — there the browser owns the cookie and no local
- * code can clear it — but the copy is the same on every platform on purpose: a device that
- * dropped its token while the server kept the session has the same live session waiting for
- * its expiry, so saying "signed out" would be untrue there too.
+ * The screen asks for the sign-out and reports the local failure; what happened on the server
+ * side is the provider's fact (`signOutProblem`) and it is the root layout that says so (S5).
+ * It used to be local state here, which is exactly what S5 forbids: on native the identity goes
+ * with the token, the gate closes this screen, and the notice went with it. The retry the
+ * notice offers is this same sign-out, so pressing this control again is the same retry.
  */
-const SIGN_OUT_INCOMPLETE_MESSAGE =
-  "Your session may still be active: the server could not be reached to end it.";
-const SIGN_OUT_RETRY_LABEL = "Try again";
-
 export default function SettingsScreen() {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
@@ -81,7 +78,6 @@ export default function SettingsScreen() {
   const [selectedLanguage, setSelectedLanguage] = useState<string>("en");
   const [isAboutSheetOpen, setIsAboutSheetOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [signOutIncomplete, setSignOutIncomplete] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
   /**
@@ -94,11 +90,11 @@ export default function SettingsScreen() {
    * (T6c `m2`): it used to be cleared after `await signOut()`, so a sign-out that
    * rejected skipped it and left the previous identity's server state in memory.
    *
-   * Since T2 the outcome also says what the server did. When the revoke never reached it,
-   * the session is still live — on the web the cookie is the session and nothing local can
-   * clear it — so this screen stops offering the ordinary sign-out and says what actually
-   * happened, with one control that asks again. The same press does both, because it is the
-   * same sign-out.
+   * Since T2 the outcome also says what the server did. When the revoke never reached it the
+   * session is still live — on the web the cookie is the session and nothing local can clear
+   * it — and the person has to be told. Since T3 (`S5`) that notice is the layout's rather than
+   * this screen's: the provider keeps the outcome, so the notice survives this screen being
+   * unmounted by the gate, and the retry it offers is this same sign-out.
    */
   const handleSignOut = async () => {
     if (isSigningOut) return;
@@ -116,13 +112,13 @@ export default function SettingsScreen() {
       }
 
       if (outcome.revoke === "unreachable") {
-        // The session may still be active, so nothing here reads as a completed sign-out.
+        // The session may still be active, so nothing here reads as a completed sign-out. The
+        // root layout reports it, from the provider's own state (S5).
         console.error(
           "Sign-out did not reach the server, so the session may still be active:",
           outcome.revokeError,
         );
       }
-      setSignOutIncomplete(outcome.revoke === "unreachable");
 
       if (outcome.cache === "partial") {
         // The cache was emptied; what failed is the reset that cancels in-flight refetches
@@ -138,14 +134,11 @@ export default function SettingsScreen() {
   };
 
   /**
-   * The label of the Account control: the ordinary sign-out, or the retry once the server
-   * could not be reached (T2, S3).
+   * The label of the Account control. An incomplete sign-out is retried by pressing the same
+   * control: the notice above the tree says what is still live and offers its own retry, and
+   * both ask this same transition (S5).
    */
-  const signOutActionLabel = isSigningOut
-    ? "Signing out…"
-    : signOutIncomplete
-      ? SIGN_OUT_RETRY_LABEL
-      : "Sign out";
+  const signOutActionLabel = isSigningOut ? "Signing out…" : "Sign out";
 
   const handleResetDatabase = () => {
     const executeReset = async () => {
@@ -221,26 +214,11 @@ export default function SettingsScreen() {
               <ListItem
                 leading={
                   <Image
-                    source={
-                      signOutIncomplete
-                        ? "sf:exclamationmark.triangle.fill"
-                        : "sf:rectangle.portrait.and.arrow.right.fill"
-                    }
-                    style={[
-                      styles.icon,
-                      {
-                        tintColor: signOutIncomplete
-                          ? colors.systemOrange
-                          : colors.systemRed,
-                      },
-                    ]}
+                    source="sf:rectangle.portrait.and.arrow.right.fill"
+                    style={[styles.icon, { tintColor: colors.systemRed }]}
                   />
                 }
-                supportingText={
-                  signOutIncomplete
-                    ? SIGN_OUT_INCOMPLETE_MESSAGE
-                    : "Clears the session stored on this device"
-                }
+                supportingText="Clears the session stored on this device"
                 onPress={handleSignOut}
               >
                 {signOutActionLabel}
@@ -481,35 +459,16 @@ export default function SettingsScreen() {
                 profiles and their rows stay in the local database; no UI path reaches
                 them any more, which is recorded in L27.
 
-                A sign-out the server did not end keeps this screen up (T2, S3): what is
-                offered is the retry, not the ordinary sign-out, and the text says why. */}
-            {signOutIncomplete ? (
-              <View style={styles.signOutIncomplete}>
-                <ThemedText
-                  variant="caption1"
-                  color={colors.systemOrange}
-                  style={styles.signOutNotice}
-                  testID="sign-out-incomplete"
-                >
-                  {SIGN_OUT_INCOMPLETE_MESSAGE}
-                </ThemedText>
-                <ChipButton
-                  title={signOutActionLabel}
-                  icon="sf:arrow.clockwise"
-                  variant="destructive"
-                  disabled={isSigningOut}
-                  onPress={handleSignOut}
-                />
-              </View>
-            ) : (
-              <ChipButton
-                title={signOutActionLabel}
-                icon="sf:rectangle.portrait.and.arrow.right.fill"
-                variant="destructive"
-                disabled={isSigningOut}
-                onPress={handleSignOut}
-              />
-            )}
+                A sign-out the server did not end is reported above the tree, by the root
+                layout, and its retry is this same press (S5): this screen is unmounted on
+                native when the identity goes, so it cannot be the one that says it. */}
+            <ChipButton
+              title={signOutActionLabel}
+              icon="sf:rectangle.portrait.and.arrow.right.fill"
+              variant="destructive"
+              disabled={isSigningOut}
+              onPress={handleSignOut}
+            />
           </View>
         </View>
       </View>
@@ -782,13 +741,6 @@ const styles = StyleSheet.create({
   actionRow: {
     paddingVertical: 10,
     paddingLeft: 36,
-  },
-  signOutIncomplete: {
-    gap: 8,
-    alignItems: "flex-start",
-  },
-  signOutNotice: {
-    fontSize: fontSizes.sm,
   },
   aboutModalCard: {
     alignItems: "center",

@@ -32,24 +32,37 @@ export interface ResetPasswordScreenProps {
   service?: PasswordResetService;
   /** Test seam: the deep link's own parameters; expo-router supplies them in the app. */
   params?: LinkParams;
+  /**
+   * Test seam: where the way out goes; expo-router's router in the app.
+   *
+   * The target is decided by `backToAppTarget`, so what a test needs to see is the route the
+   * screen asks for — and that is the whole of S6's second half: the action has to name a
+   * route the gate mounts in the state the reset leaves behind.
+   */
+  navigate?: (href: string) => void;
 }
 
 /**
- * Completes a reset from the deep link that carries the token (S2, S13).
+ * Completes a reset from the deep link that carries the token (S2, S13, S6).
  *
  * The token comes from `myself://reset-password?token=…`, which is where Better Auth's
  * `GET /reset-password/:token` sends the browser after `redirectTo`. Three failures have to
  * be reachable and readable rather than a blank screen: a link with no token at all, a token
  * the server no longer accepts (expired, or already used — the library consumes it), and a
  * new password the rules refuse. Whatever happens, the way out is a control.
+ *
+ * A completed reset also ends the session this client is presenting (S6): the server revoked
+ * every session of the account, and the way out points at `/sign-in`, which the gate mounts
+ * only while nobody is signed in.
  */
 export function ResetPasswordScreen({
   service = passwordResetService,
   params,
+  navigate,
 }: ResetPasswordScreenProps) {
   const routeParams = useLocalSearchParams();
   const router = useRouter();
-  const { user } = useSession();
+  const { user, endSession } = useSession();
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<AuthFormErrors>({});
   const [outcome, setOutcome] = useState<PasswordResetOutcome | null>(null);
@@ -57,6 +70,15 @@ export function ResetPasswordScreen({
 
   const token = resetTokenFromParams(params ?? routeParams);
   const backTarget = backToAppTarget(user);
+
+  /** The one way out of this screen: the target the session's own answer names. */
+  const goTo = (href: "/" | "/sign-in") => {
+    if (navigate) {
+      navigate(href);
+      return;
+    }
+    router.replace(href);
+  };
 
   const handleSubmit = async () => {
     if (isSubmitting || !token) return;
@@ -71,15 +93,31 @@ export function ResetPasswordScreen({
     setErrors({});
     setOutcome(null);
     setIsSubmitting(true);
+
+    // Only the request is guarded: the session transition below must not be reported as a
+    // failed reset if it ever threw.
+    let completed: PasswordResetOutcome;
     try {
-      setOutcome(await service.complete(token, result.values.password));
+      completed = await service.complete(token, result.values.password);
     } catch {
       // Same as the request above: a rejection here would leave the link dead with no
       // message, and a reset that did not happen must never look like one that did.
-      setOutcome({ status: "failed", message: describeAuthFailure(null) });
+      completed = { status: "failed", message: describeAuthFailure(null) };
     } finally {
       setIsSubmitting(false);
     }
+
+    if (completed.status === "reset") {
+      // The server revoked every session of the account when the reset completed (S6), so
+      // this client is holding an identity it can no longer prove. Presenting it would also
+      // leave `/sign-in` unmounted — it is registered only in the guarded auth branch — and
+      // the way out of this screen points there. Ending the session here is what makes the
+      // outcome consistent: the person who resets while signed in ends signed out, and the
+      // action below lands on a route that exists.
+      endSession();
+    }
+
+    setOutcome(completed);
   };
 
   if (!token) {
@@ -95,7 +133,7 @@ export function ResetPasswordScreen({
           <AppButton
             title="Continue"
             variant="primary"
-            onPress={() => router.replace(backTarget)}
+            onPress={() => goTo(backTarget)}
           />
         }
         style={styles.fullScreen}
@@ -111,12 +149,12 @@ export function ResetPasswordScreen({
         iconColor={colors.systemGreen}
         iconSize={48}
         title="Password changed"
-        description="Every other session of your account was signed out. Sign in with the new password to continue."
+        description="Every session of your account was signed out. Sign in with the new password to continue."
         action={
           <AppButton
             title="Continue"
             variant="primary"
-            onPress={() => router.replace("/sign-in")}
+            onPress={() => goTo(backTarget)}
           />
         }
         style={styles.fullScreen}
@@ -166,7 +204,7 @@ export function ResetPasswordScreen({
       <AppButton
         title="Continue"
         variant="secondary"
-        onPress={() => router.replace(backTarget)}
+        onPress={() => goTo(backTarget)}
       />
     </ScreenContainer.Scroll>
   );

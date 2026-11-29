@@ -1,4 +1,5 @@
 import type { SessionTokenStorage } from "./session-token-storage.contract";
+import { createSessionGeneration } from "./session-generation";
 
 /**
  * The session identity the app works with (S13).
@@ -421,6 +422,12 @@ export function createSessionService({
   restoreDeadlineMs = RESTORE_DEADLINE_MS,
   revokeDeadlineMs = SIGN_OUT_REVOKE_DEADLINE_MS,
 }: SessionServiceDeps): SessionService {
+  // One notion of which operation is current for everything this service does (T1 `S2`).
+  // It holds its own instance: its transitions run *inside* the provider's, so a counter
+  // shared with the provider would let a nested `begin()` make the provider's own fence
+  // stale. What the two agree on is the rule, not the number.
+  const generation = createSessionGeneration();
+
   async function authenticate(result: AuthResult): Promise<SessionUser> {
     if (result.user) return result.user;
     throw new AuthenticationError(describeAuthFailure(result.error));
@@ -432,6 +439,10 @@ export function createSessionService({
 
   return {
     async signIn(input) {
+      // A sign-in replaces whatever the store holds, so any restore still in flight is
+      // judging a credential that is being superseded: its answer may not clear what this
+      // transition stores (T1 `S2`).
+      generation.begin();
       // One transition, two credential sources (S4). Detected structurally, so the email
       // shape every existing caller passes keeps taking the email path unchanged.
       if ("idToken" in input) return signInWithGoogle(input.idToken);
@@ -439,6 +450,8 @@ export function createSessionService({
     },
 
     async signUp(input) {
+      // The same supersession as a sign-in (T1 `S2`).
+      generation.begin();
       return authenticate(await api.signUpEmail(input));
     },
 
@@ -462,6 +475,8 @@ export function createSessionService({
      * it from the platform.
      */
     async signOut(): Promise<SessionRevoke> {
+      // A sign-out ends the session every restore still in flight was judging.
+      generation.begin();
       // Read before the clear: the revoke has to identify which session to end, and the
       // store is empty by the time the request could look. The local clear stays first
       // and authoritative (T6c `m2`); the captured value travels with this one request.
@@ -488,13 +503,28 @@ export function createSessionService({
      * "no session" answer — clears the token. An unreachable server, a deadline and a
      * server-side failure keep it and report `unavailable`, because offline is not signed
      * out and the credential is still worth keeping.
+     *
+     * The clear is conditional on the credential it judged (T1 `S2`): a restore that was
+     * still in flight when the person signed out and signed in again used to clear the
+     * credential the *new* session stored, leaving the UI showing a user every request then
+     * answered 401 for. It may only remove the credential it read, and only while it is
+     * still the current restore.
      */
     async restore() {
+      const operation = generation.begin();
+      // The credential the request will carry, read once so the answer can be compared
+      // against what the store holds when it lands. The request itself resolves its bearer
+      // identity from the same store, so this is the value being judged.
+      const judged = await storage.get();
+
       const outcome = classifyRestore(
         await attemptRestore(api, restoreDeadlineMs),
       );
 
-      if (outcome.status === "unauthenticated") await storage.clear();
+      if (outcome.status === "unauthenticated" && operation.isCurrent) {
+        // A newer restore may have proven the credential live while this one was rejected.
+        if ((await storage.get()) === judged) await storage.clear();
+      }
 
       return outcome;
     },
