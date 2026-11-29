@@ -79,18 +79,26 @@ function dispatchBackgroundTask(promise: Promise<unknown>): void {
 }
 
 /**
- * The password-setting endpoints this app has a form for (S4), and the field each body
- * carries the password in.
+ * The password-setting endpoints this app has a form entry point to (S4), and the field
+ * each body carries the password in.
  *
- * Sign-up creates the credential and the reset replaces it, so both must refuse what the
- * form refuses: a reset that set a password the sign-in form will not submit would leave
- * the same unenterable account sign-up used to leave. No other endpoint is listed because
- * no other endpoint has a form behind it; a future password surface belongs here, with the
- * same rule.
+ * Sign-up creates the credential, the reset replaces it and the change endpoint replaces it
+ * for a session-bearing caller, so all three must refuse what the form refuses: a password
+ * set here that the sign-in form will not submit would leave the same unenterable account
+ * sign-up used to leave. `/change-password` was the one that was missing — a caller with a
+ * session and their own current password could set eight spaces, the API would then sign in
+ * with it, and the app's own form refuses it.
+ *
+ * Better Auth 1.7.28 does define `setPassword`, but as `createAuthEndpoint.serverOnly`
+ * (`api/routes/update-user.mjs:194`): `serverOnly` only marks `metadata.SERVER_ONLY`, and a
+ * server-only endpoint takes no path and is never registered on the HTTP router, so it is a
+ * plain 404 over HTTP and cannot be listed here. Should a client surface ever drive it, its
+ * rule is the same one and this is where it belongs.
  */
 const PASSWORD_SETTING_ENDPOINTS: Readonly<Record<string, string>> = {
   "/sign-up/email": "password",
   "/reset-password": "newPassword",
+  "/change-password": "newPassword",
 };
 
 /**

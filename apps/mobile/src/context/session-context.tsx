@@ -94,6 +94,11 @@ export interface SessionContextValue {
    * A revoke that never reached the server also sets {@link SessionContextValue.signOutProblem}
    * (S5), whatever the identity did: the notice belongs to the app, not to the screen that
    * asked, so it is still there after the branch that screen lived in has closed.
+   *
+   * The revoke waits for a deadline, so a sign-in can start — and establish an identity — while
+   * this is still open. That identity is newer than this operation, and a sign-out that settles
+   * after it writes nothing at all, exactly as the other transitions do (S1); the outcome is
+   * still returned to whoever asked for the sign-out.
    */
   signOut: () => Promise<SessionRevoke | void>;
   /**
@@ -342,10 +347,21 @@ export function SessionProvider({
     // a launch restore settling late would otherwise put the signed-out identity back, and
     // neither may a sign-in or sign-up that started earlier (T1 `S1`).
     //
-    // Sign-out is the one transition whose own writes are unconditional: its credential is
-    // already gone, so an identity it superseded must still go, and no check that runs
-    // while it is in flight may keep a session whose proof was just cleared.
-    generation.begin();
+    // Sign-out is still the transition whose own writes are not conditional on having
+    // settled first: an identity whose credential was just cleared must go, including on the
+    // local-failure path. What it may not do is write over a transition that started after
+    // it. The server half waits for a revoke deadline, so a person can sign in again while
+    // this is still open, and the identity that arrives then is newer than this operation —
+    // clearing it would sign the person out immediately after they signed in (S1). The
+    // fence is the operation this transition began, read at each write, the same one every
+    // other transition uses.
+    const operation = generation.begin();
+
+    /** Writes one part of this sign-out's outcome, unless a newer transition owns the tree. */
+    const writeOwned = (write: () => void) => {
+      if (!operation.isCurrent) return;
+      write();
+    };
 
     let outcome: SessionRevoke | void;
     try {
@@ -360,10 +376,12 @@ export function SessionProvider({
       // The local clear is the half that failed, so nothing was asked of the server and this
       // is not the live-session notice: whatever a previous attempt learned does not describe
       // this one (S5).
-      setUser(null);
-      setRestoreProblem(null);
-      setSignOutProblem(null);
-      setIsLoading(false);
+      writeOwned(() => {
+        setUser(null);
+        setRestoreProblem(null);
+        setSignOutProblem(null);
+        setIsLoading(false);
+      });
       throw error;
     }
 
@@ -371,14 +389,16 @@ export function SessionProvider({
       // The server never ended the session, and that is a fact about the session rather than
       // about this screen (S5): record it before deciding on the identity below, because the
       // notice has to survive the identity going away.
-      setSignOutProblem({ message: SIGN_OUT_INCOMPLETE_MESSAGE });
+      writeOwned(() =>
+        setSignOutProblem({ message: SIGN_OUT_INCOMPLETE_MESSAGE }),
+      );
 
       if (outcome.endsSessionOnClear === false) {
         // The server never ended the session and the store says clearing the token did not
         // either — the browser cookie on web — so this is not a completed sign-out (T2, S3):
         // keep the identity and leave the screen that offers the retry in front of the person.
         // The loading flag is still cleared for the same reason as above.
-        setIsLoading(false);
+        writeOwned(() => setIsLoading(false));
         return outcome;
       }
 
@@ -390,12 +410,16 @@ export function SessionProvider({
     } else {
       // Any other outcome — the server ended the session, or the service reported nothing at
       // all — leaves nothing to warn about, so a notice an earlier attempt left up goes away.
-      setSignOutProblem(null);
+      writeOwned(() => setSignOutProblem(null));
     }
 
-    setUser(null);
-    setRestoreProblem(null);
-    setIsLoading(false);
+    // A newer transition owns the tree, so this sign-out writes nothing here — and its caller
+    // still gets the outcome it asked for, because reporting is not writing state.
+    writeOwned(() => {
+      setUser(null);
+      setRestoreProblem(null);
+      setIsLoading(false);
+    });
     return outcome;
   }, [service, generation]);
 

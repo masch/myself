@@ -595,6 +595,77 @@ describe("POST /api/auth/* over HTTP (S1)", () => {
     expect(unchanged.status).toBe(200);
   });
 
+  it("refuses a password made only of whitespace when a session changes it (S4)", async () => {
+    const email = "change.spaces@example.com";
+    const password = "change-before-password";
+    const signUp = await app.request(
+      jsonRequest("/api/auth/sign-up/email", {
+        email,
+        password,
+        name: "Change Spaces",
+      }),
+    );
+    expect(signUp.status).toBe(200);
+    const token = signUp.headers.get("set-auth-token")!;
+
+    // The password-setting endpoint the guard map used to omit: a session-bearing caller
+    // could set a password with no content, which the sign-in form then refuses to submit.
+    // That is the same createable-but-unenterable shape S4 removed at sign-up and reset.
+    const res = await app.request(
+      jsonRequest(
+        "/api/auth/change-password",
+        { currentPassword: password, newPassword: "        " },
+        token,
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { message?: string }).message).toBe(
+      "Password cannot be only whitespace.",
+    );
+
+    // The refused change changed nothing: the previous secret still signs in.
+    const unchanged = await app.request(
+      jsonRequest("/api/auth/sign-in/email", { email, password }),
+    );
+    expect(unchanged.status).toBe(200);
+  });
+
+  it("still changes the password for a real one at the same endpoint (S4)", async () => {
+    const email = "change.real@example.com";
+    const password = "change-real-password";
+    const next = "a-different-real-password";
+    const signUp = await app.request(
+      jsonRequest("/api/auth/sign-up/email", {
+        email,
+        password,
+        name: "Change Real",
+      }),
+    );
+    expect(signUp.status).toBe(200);
+    const token = signUp.headers.get("set-auth-token")!;
+
+    // The content rule is the only thing added there, so a password that carries real
+    // content travels the endpoint exactly as it did before.
+    const res = await app.request(
+      jsonRequest(
+        "/api/auth/change-password",
+        { currentPassword: password, newPassword: next },
+        token,
+      ),
+    );
+    expect(res.status).toBe(200);
+
+    const withNext = await app.request(
+      jsonRequest("/api/auth/sign-in/email", { email, password: next }),
+    );
+    expect(withNext.status).toBe(200);
+
+    const withPrevious = await app.request(
+      jsonRequest("/api/auth/sign-in/email", { email, password }),
+    );
+    expect(withPrevious.status).toBe(401);
+  });
+
   it("refuses the kept admin endpoints without an admin session", async () => {
     const anonymous = await app.request(
       new Request("http://localhost/api/auth/admin/list-users"),

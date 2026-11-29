@@ -51,25 +51,34 @@ interface PendingAuth {
   reject: (error: Error) => void;
 }
 
+interface PendingSignOut {
+  resolve: (outcome: SessionRevoke | void) => void;
+  reject: (error: Error) => void;
+}
+
 /**
  * A service whose `restore()` never answers on its own, so each test chooses the outcome
  * the launch sees. `signOut` can be made to reject without touching `restore`, and it can
  * be scripted to report what the server half did (`signOutRevokes`, T2).
  *
  * `holdAuth` makes `signIn` and `signUp` wait for the test too, which is what lets two
- * auth transitions be in flight at the same time (T1, S1).
+ * auth transitions be in flight at the same time (T1, S1). `holdSignOut` does the same for
+ * `signOut`, whose server half waits for a revoke deadline: it is what lets a sign-in start
+ * while a sign-out is still open (S1).
  */
 function createControlledService(
   options: {
     signOutRejects?: boolean;
     signOutRevokes?: (SessionRevoke | void)[];
     holdAuth?: boolean;
+    holdSignOut?: boolean;
   } = {},
 ) {
   const calls = { restore: 0, signOut: 0 };
   const revokes = [...(options.signOutRevokes ?? [])];
   const pendingRestores: PendingRestore[] = [];
   const pendingAuth: PendingAuth[] = [];
+  const pendingSignOut: PendingSignOut[] = [];
 
   /** An auth operation that answers with `USER` at once, or when the test releases it. */
   function authenticate(): Promise<SessionUser> {
@@ -86,10 +95,17 @@ function createControlledService(
     signUp() {
       return authenticate();
     },
-    async signOut() {
+    signOut() {
       calls.signOut += 1;
-      if (options.signOutRejects) throw new Error("keychain unavailable");
-      return revokes.shift();
+      if (options.signOutRejects) {
+        return Promise.reject(new Error("keychain unavailable"));
+      }
+      if (options.holdSignOut) {
+        return new Promise<SessionRevoke | void>((resolve, reject) => {
+          pendingSignOut.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(revokes.shift());
     },
     restore() {
       calls.restore += 1;
@@ -98,7 +114,7 @@ function createControlledService(
       });
     },
   };
-  return { service, calls, pendingRestores, pendingAuth };
+  return { service, calls, pendingRestores, pendingAuth, pendingSignOut };
 }
 
 /** Captures the context value a consumer of the provider actually reads. */
@@ -154,9 +170,10 @@ function setup(options?: {
   signOutRejects?: boolean;
   signOutRevokes?: (SessionRevoke | void)[];
   holdAuth?: boolean;
+  holdSignOut?: boolean;
 }) {
   const harness = createHookHarness();
-  const { service, calls, pendingRestores, pendingAuth } =
+  const { service, calls, pendingRestores, pendingAuth, pendingSignOut } =
     createControlledService(options);
   const probe = createProbe();
   const foreground = createForeground();
@@ -177,6 +194,7 @@ function setup(options?: {
     calls,
     pendingRestores,
     pendingAuth,
+    pendingSignOut,
     probe,
     foreground,
   };
@@ -470,6 +488,181 @@ describe("two auth transitions in flight (T1, S1)", () => {
       });
     }
   }
+});
+
+describe("a late sign-out and a newer identity (T1, S1)", () => {
+  /** The identity the sign-in that started during the sign-out answers with. */
+  const LATER: SessionUser = {
+    id: "e0000000-0000-4000-8000-000000000002",
+    name: "Later Person",
+    email: "later@example.com",
+    role: "user",
+  };
+
+  const SIGN_IN_INPUT = {
+    email: "later@example.com",
+    password: "correct horse",
+  };
+
+  const UNREACHABLE = (endsSessionOnClear: boolean): SessionRevoke => ({
+    revoke: "unreachable",
+    revokeError: new Error("fetch failed"),
+    endsSessionOnClear,
+  });
+
+  /**
+   * The signing-in half of both orderings, kept in one place.
+   *
+   * The person signs in while the sign-out is still waiting for its revoke deadline, and
+   * the sign-in answers with an identity that is newer than the sign-out.
+   */
+  async function signInDuring(
+    probe: ReturnType<typeof createProbe>,
+    pendingAuth: { resolve: (user: SessionUser) => void }[],
+  ): Promise<void> {
+    const signedIn = probe.latest().signIn(SIGN_IN_INPUT as never);
+    await Promise.resolve();
+    pendingAuth[0].resolve(LATER);
+    await signedIn;
+  }
+
+  it("keeps the identity a newer sign-in established when a completed sign-out settles last", async () => {
+    const { harness, pendingAuth, pendingRestores, pendingSignOut, probe } =
+      setup({
+        holdAuth: true,
+        holdSignOut: true,
+      });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    // The revoke is open, waiting for its deadline, when the person signs in again.
+    const signedOut = probe.latest().signOut();
+    await harness.flush();
+    await signInDuring(probe, pendingAuth);
+    await harness.flush();
+    expect(probe.latest().user).toEqual(LATER);
+
+    // The revoke answers afterwards. It describes the session the person left, so it may
+    // not write the identity — while still reporting what the server did to its caller.
+    pendingSignOut[0].resolve({ revoke: "revoked" });
+    expect(await signedOut).toEqual({ revoke: "revoked" });
+    await harness.flush();
+
+    expect(probe.latest().user).toEqual(LATER);
+    expect(probe.latest().restoreProblem).toBeNull();
+    expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+  });
+
+  it("writes nothing when the completed sign-out settles first, and lets the sign-in win", async () => {
+    const { harness, pendingAuth, pendingRestores, pendingSignOut, probe } =
+      setup({
+        holdAuth: true,
+        holdSignOut: true,
+      });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    const signedOut = probe.latest().signOut();
+    await harness.flush();
+    const signedIn = probe.latest().signIn(SIGN_IN_INPUT as never);
+    await harness.flush();
+
+    // The sign-out answers while the sign-in is still open. The newer transition owns the
+    // tree, so this operation must not write it — not even to clear it.
+    pendingSignOut[0].resolve({ revoke: "revoked" });
+    expect(await signedOut).toEqual({ revoke: "revoked" });
+    await harness.flush();
+    expect(probe.latest().user).toEqual(USER);
+
+    // The sign-in is what decides who is signed in, and it is not undone by the sign-out.
+    pendingAuth[0].resolve(LATER);
+    await signedIn;
+    await harness.flush();
+
+    expect(probe.latest().user).toEqual(LATER);
+    expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+  });
+
+  it("keeps the newer identity when an unreachable sign-out that cleared the credential settles last", async () => {
+    const { harness, pendingAuth, pendingRestores, pendingSignOut, probe } =
+      setup({
+        holdAuth: true,
+        holdSignOut: true,
+      });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    const signedOut = probe.latest().signOut();
+    await harness.flush();
+    await signInDuring(probe, pendingAuth);
+    await harness.flush();
+    expect(probe.latest().user).toEqual(LATER);
+
+    // The store says clearing ended the old session, which would be enough to drop the
+    // identity — except that the identity on screen is no longer the one that sign-out
+    // began for (S1).
+    const outcome = UNREACHABLE(true);
+    pendingSignOut[0].resolve(outcome);
+    expect(await signedOut).toEqual(outcome);
+    await harness.flush();
+
+    expect(probe.latest().user).toEqual(LATER);
+    expect(probe.latest().signOutProblem).toBeNull();
+    expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+  });
+
+  it("keeps the newer identity when an unreachable sign-out that kept the session settles last", async () => {
+    const { harness, pendingAuth, pendingRestores, pendingSignOut, probe } =
+      setup({
+        holdAuth: true,
+        holdSignOut: true,
+      });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    const signedOut = probe.latest().signOut();
+    await harness.flush();
+    await signInDuring(probe, pendingAuth);
+    await harness.flush();
+
+    // The web shape: nothing local ended that session, so the outcome is the same answer
+    // the screen would show — but it is not this person's session any more.
+    const outcome = UNREACHABLE(false);
+    pendingSignOut[0].resolve(outcome);
+    expect(await signedOut).toEqual(outcome);
+    await harness.flush();
+
+    expect(probe.latest().user).toEqual(LATER);
+    expect(probe.latest().signOutProblem).toBeNull();
+    expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+  });
+
+  it("still clears the identity when no newer transition started", async () => {
+    const { harness, pendingRestores, pendingSignOut, probe } = setup({
+      holdSignOut: true,
+    });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    // The ordinary sign-out: the fence is the operation this transition began, and no newer
+    // one exists, so an identity whose credential was just cleared must still go.
+    const signedOut = probe.latest().signOut();
+    await harness.flush();
+    expect(probe.latest().user).toEqual(USER);
+
+    pendingSignOut[0].resolve({ revoke: "revoked" });
+    await signedOut;
+    await harness.flush();
+
+    expect(probe.latest().user).toBeNull();
+    expect(probe.latest().isLoading).toBe(false);
+    expect(deriveSessionGate(probe.latest())).toBe("unauthenticated");
+  });
 });
 
 describe("sign-out and the server half (T2, S3)", () => {
