@@ -386,12 +386,13 @@ export function SessionProvider({
     }
 
     if (outcome?.revoke === "unreachable") {
-      // The server never ended the session, and that is a fact about the session rather than
-      // about this screen (S5): record it before deciding on the identity below, because the
-      // notice has to survive the identity going away.
-      writeOwned(() =>
-        setSignOutProblem({ message: SIGN_OUT_INCOMPLETE_MESSAGE }),
-      );
+      // The server never ended the session, and that is a fact about the *session*, not about
+      // this operation's right to own the identity (S5). It is recorded unconditionally, on
+      // purpose: a newer transition owning the tree says who the person is now, not that the
+      // revoke they asked for succeeded. Fencing this would leave the worst state we know of
+      // — a live server session, a credential already cleared, and nothing on screen saying
+      // so — reachable by signing in again while a revoke is still waiting for its deadline.
+      setSignOutProblem({ message: SIGN_OUT_INCOMPLETE_MESSAGE });
 
       if (outcome.endsSessionOnClear === false) {
         // The server never ended the session and the store says clearing the token did not

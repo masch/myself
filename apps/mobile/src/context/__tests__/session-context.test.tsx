@@ -610,7 +610,11 @@ describe("a late sign-out and a newer identity (T1, S1)", () => {
     await harness.flush();
 
     expect(probe.latest().user).toEqual(LATER);
-    expect(probe.latest().signOutProblem).toBeNull();
+    // The identity belongs to the newer sign-in (S1); the failed revoke does not, and the
+    // server session it left live is still worth reporting to the person now signed in (S5).
+    expect(probe.latest().signOutProblem).toEqual({
+      message: expect.any(String),
+    });
     expect(deriveSessionGate(probe.latest())).toBe("authenticated");
   });
 
@@ -637,8 +641,43 @@ describe("a late sign-out and a newer identity (T1, S1)", () => {
     await harness.flush();
 
     expect(probe.latest().user).toEqual(LATER);
-    expect(probe.latest().signOutProblem).toBeNull();
+    // The identity belongs to the newer sign-in (S1); the failed revoke does not, and the
+    // server session it left live is still worth reporting to the person now signed in (S5).
+    expect(probe.latest().signOutProblem).toEqual({
+      message: expect.any(String),
+    });
     expect(deriveSessionGate(probe.latest())).toBe("authenticated");
+  });
+
+  it("records the notice when the newer transition fails after an unreachable revoke", async () => {
+    const { harness, pendingAuth, pendingRestores, pendingSignOut, probe } =
+      setup({ holdAuth: true, holdSignOut: true });
+
+    pendingRestores[0].resolve({ status: "authenticated", user: USER });
+    await harness.flush();
+
+    const signedOut = probe.latest().signOut();
+    await harness.flush();
+
+    // A newer transition starts and then loses, so nothing establishes a new identity and
+    // the one on screen is the one whose credential the sign-out already cleared.
+    const signingIn = probe
+      .latest()
+      .signIn({ email: "later@example.com", password: "a-password" })
+      .catch(() => undefined);
+    pendingAuth[0].reject(new Error("the server refused this sign-in"));
+    await signingIn;
+    await harness.flush();
+
+    pendingSignOut[0].resolve(UNREACHABLE(true));
+    await signedOut;
+    await harness.flush();
+
+    // Nothing owns the tree, so the identity stays as it was — and the notice is what keeps
+    // that from being a silent phantom: the server session is live and there is a retry.
+    expect(probe.latest().signOutProblem).toEqual({
+      message: expect.any(String),
+    });
   });
 
   it("still clears the identity when no newer transition started", async () => {
