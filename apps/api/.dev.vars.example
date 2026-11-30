@@ -100,15 +100,23 @@ ADMIN_USER_PASSWORD="replace-with-a-strong-admin-password"
 
 # Envelope sender every vendor requires: an address whose domain is verified on the
 # account (Resend) or on Cloudflare Email Service. It defaults to a placeholder only the
-# development sender records.
+# development sender records, and a deployment that names a vendor while this is still
+# that placeholder is refused at startup, naming both values — it would boot a sender the
+# vendor rejects on every message, visible only in a background-task log line. Any other
+# address is accepted as-is; whether its domain is verified is the vendor's check.
 EMAIL_FROM="no-reply@myself.local"
 
 # The vendor a deployed environment sends through: resend or cloudflare. Absent means no
-# vendor, which keeps today's behaviour there (no sender plus one warning).
+# vendor, which keeps today's behaviour there (no sender plus one warning). Naming one
+# also requires EMAIL_FROM to be a real address (see above).
 # EMAIL_PROVIDER="resend"
 
 # Resend API key of the account whose sending domain is verified. A secret: set it with
 # `wrangler secret put EMAIL_RESEND_API_KEY`, never in wrangler.jsonc.
+#
+# A send Resend does not answer within 10 seconds is abandoned, so a black-holed endpoint
+# cannot hold the Worker invocation; the failure is logged as "Nothing was delivered" and
+# never fails the sign-up or reset request that scheduled the message.
 # EMAIL_RESEND_API_KEY="re_..."
 
 # Directory the development sender writes messages to. Absent means the system temp

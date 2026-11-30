@@ -572,6 +572,9 @@ describe("email flows over HTTP (S2, S16)", () => {
       AUTH_SECRET,
       EMAIL_PROVIDER: "cloudflare",
       SEND_EMAIL: binding,
+      // A vendor without a sender address is refused when the configuration resolves, so
+      // this deployment names one: the failure under test is the vendor's, not the config's.
+      EMAIL_FROM: "readings@myself.example",
     });
     await seedFromConfig(config);
     const deployment = createApp(config);

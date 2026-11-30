@@ -474,6 +474,71 @@ describe("email vendor configuration (S16)", () => {
     ).toThrow("Missing required configuration: SEND_EMAIL");
   });
 
+  it("refuses a vendor while the sender address is still the development placeholder", () => {
+    // The development placeholder is not on any verified domain, so a deployment that
+    // names a vendor and forgets EMAIL_FROM would boot and have every message rejected
+    // for an unverified envelope domain — visible only in a background-task log line.
+    const refusal =
+      'Missing required configuration: EMAIL_FROM. EMAIL_PROVIDER="resend" is configured, but the sender address is still the development placeholder "no-reply@myself.local", which no vendor accepts, because a message is sent only from a domain verified on the account. Set EMAIL_FROM to an address on that verified domain';
+
+    expect(
+      () =>
+        new AppConfig({
+          ...deployed,
+          EMAIL_PROVIDER: "resend",
+          EMAIL_RESEND_API_KEY: "re_test_key",
+        }),
+    ).toThrow(refusal);
+
+    // Writing the placeholder out explicitly is the same mistake, and blank is the same
+    // as absent everywhere else in this file.
+    for (const EMAIL_FROM of [
+      "no-reply@myself.local",
+      "  no-reply@myself.local  ",
+      "  ",
+    ]) {
+      expect(
+        () =>
+          new AppConfig({
+            ...deployed,
+            EMAIL_FROM,
+            EMAIL_PROVIDER: "resend",
+            EMAIL_RESEND_API_KEY: "re_test_key",
+          }),
+      ).toThrow(refusal);
+    }
+
+    // Both vendors are refused, and the message names the one that is configured.
+    expect(
+      () =>
+        new AppConfig({
+          ...deployed,
+          EMAIL_PROVIDER: "cloudflare",
+          SEND_EMAIL: { send: async () => ({ messageId: "cf_1" }) },
+        }),
+    ).toThrow(
+      /EMAIL_PROVIDER="cloudflare" is configured, but the sender address is still the development placeholder/,
+    );
+  });
+
+  it("keeps the placeholder where no vendor is configured, and takes any other address", () => {
+    // The refusal fires only for the placeholder: every other address is the deployment's
+    // own choice, and a local run with no vendor keeps the value the outbox records.
+    expect(new AppConfig(deployed).email.from).toBe("no-reply@myself.local");
+
+    const addressed = new AppConfig({
+      ...deployed,
+      EMAIL_FROM: "readings@myself.example",
+      EMAIL_PROVIDER: "resend",
+      EMAIL_RESEND_API_KEY: "re_test_key",
+    });
+    expect(addressed.email.from).toBe("readings@myself.example");
+    expect(addressed.email.vendor).toEqual({
+      provider: "resend",
+      apiKey: "re_test_key",
+    });
+  });
+
   it("resolves both vendors, trimming the key and passing the binding through", () => {
     const resend = new AppConfig({
       ...deployed,
@@ -490,6 +555,7 @@ describe("email vendor configuration (S16)", () => {
     const binding = { send: async () => ({ messageId: "cf_123" }) };
     const cloudflare = new AppConfig({
       ...deployed,
+      EMAIL_FROM: "readings@myself.example",
       EMAIL_PROVIDER: "cloudflare",
       SEND_EMAIL: binding,
     });

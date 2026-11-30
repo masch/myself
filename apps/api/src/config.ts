@@ -362,6 +362,31 @@ export interface EmailConfig {
 export const DEFAULT_EMAIL_FROM = "no-reply@myself.local";
 
 /**
+ * Refuses a vendor while the sender address is still the development placeholder.
+ *
+ * `EMAIL_FROM` defaults to a value only the development sender records, and every vendor
+ * sends only from a domain verified on the account. A deployment that set
+ * `EMAIL_PROVIDER` and forgot `EMAIL_FROM` would therefore boot with a sender that rejects
+ * every message for an unverified envelope domain, and the only trace would be a
+ * background-task log line on the first sign-up or password reset. That is the same class
+ * of silent misconfiguration the credential refusals above prevent, so it is refused in
+ * the same place, naming the value and what to set.
+ *
+ * It fires only for the placeholder: any other address is the deployment's own choice,
+ * and only a verified domain there can be checked by the vendor, not by us.
+ */
+function refusePlaceholderSenderAddress(
+  from: string,
+  vendor: EmailVendorConfig | undefined,
+): void {
+  if (!vendor || from !== DEFAULT_EMAIL_FROM) return;
+
+  throw new Error(
+    `Missing required configuration: EMAIL_FROM. EMAIL_PROVIDER="${vendor.provider}" is configured, but the sender address is still the development placeholder "${DEFAULT_EMAIL_FROM}", which no vendor accepts, because a message is sent only from a domain verified on the account. Set EMAIL_FROM to an address on that verified domain`,
+  );
+}
+
+/**
  * Resolves the vendor, refusing a value this app cannot honour (#171).
  *
  * Fail-closed, in the same posture `AUTH_COOKIE_SAME_SITE` already has: an unknown name is
@@ -408,12 +433,18 @@ function resolveEmailVendor(
 export function resolveEmailConfig(
   bindings: Partial<ApiBindings> = {},
 ): EmailConfig {
+  // The vendor first, so a vendor named without its credential is still answered with the
+  // missing credential rather than with the sender address.
+  const vendor = resolveEmailVendor(bindings);
+  const from = bindings.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
+  refusePlaceholderSenderAddress(from, vendor);
+
   return {
-    from: bindings.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM,
+    from,
     // Absent means "the sender picks its own default" (the system temp directory),
     // which is the right place for a file that must never be committed.
     outboxDir: bindings.EMAIL_OUTBOX_DIR?.trim() || undefined,
-    vendor: resolveEmailVendor(bindings),
+    vendor,
   };
 }
 

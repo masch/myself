@@ -6,6 +6,7 @@ import { CloudflareEmailSender } from "../cloudflare-email-sender";
 import { resetPasswordMessage, type EmailMessage } from "../email-sender";
 import { createEmailSender, noEmailSenderWarning } from "../index";
 import {
+  RESEND_SEND_TIMEOUT_MS,
   RESEND_SEND_URL,
   ResendEmailSender,
   type ResendTransport,
@@ -104,6 +105,64 @@ describe("Resend adapter (S16)", () => {
     expect(error!.message).not.toContain("not verified");
   });
 
+  it("gives every send an abort signal and a bound that is seconds, not forever (S4)", async () => {
+    let signal: AbortSignal | null | undefined;
+    const sender = new ResendEmailSender({
+      apiKey: "re_test_key",
+      transport: async (_url, init) => {
+        signal = init.signal;
+        return new Response(null, { status: 200 });
+      },
+    });
+
+    await sender.send(resetMessage());
+
+    // A send the vendor never answers must be abandonable, so the transport is always
+    // handed a signal; on the success path it is never aborted.
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal!.aborted).toBe(false);
+    expect(RESEND_SEND_TIMEOUT_MS).toBe(10_000);
+  });
+
+  it("abandons a send the vendor never answers and says nothing was delivered (S4)", async () => {
+    // A black-holed endpoint: the promise never settles on its own, so only the adapter's
+    // own bound can end it. No clock is waited on — the bound is a seam.
+    const transport: ResendTransport = (_url, init) => {
+      const signal = init.signal;
+      if (!signal) {
+        return Promise.reject(
+          new Error(
+            "the transport was given no abort signal, so the send has no bound",
+          ),
+        );
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      });
+    };
+
+    const sender = new ResendEmailSender({
+      apiKey: "re_test_key",
+      transport,
+      timeoutMs: 20,
+    });
+
+    let error: Error | undefined;
+    try {
+      await sender.send(resetMessage());
+    } catch (thrown) {
+      error = thrown as Error;
+    }
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error!.message).toContain("Resend did not answer within 20 ms");
+    expect(error!.message).toContain("Nothing was delivered");
+    // The abandoned request still must not echo the link, which carries a live token.
+    expect(error!.message).not.toContain("token-abc123");
+  });
+
   it("surfaces an unreachable transport as a failure that names no token (S2)", async () => {
     const sender = new ResendEmailSender({
       apiKey: "re_test_key",
@@ -171,6 +230,9 @@ describe("Cloudflare Email Service adapter (S16)", () => {
 describe("the sender factory matrix (S16)", () => {
   const deployed = {
     AUTH_SECRET: "unit-test-secret",
+    // A vendor is only coherent with a real sender address, so every case that names one
+    // names the address too (`resolveEmailConfig` refuses the development placeholder).
+    EMAIL_FROM: "readings@myself.example",
   } as const;
 
   it("returns the configured vendor in a deployed environment, with no warning", () => {
@@ -211,6 +273,7 @@ describe("the sender factory matrix (S16)", () => {
     // reset token must not leave the machine from a local run (R1-002).
     for (const environment of ["development", "test"] as const) {
       const config = configFor(environment, {
+        EMAIL_FROM: "readings@myself.example",
         EMAIL_PROVIDER: "resend",
         EMAIL_RESEND_API_KEY: "re_test_key",
       });
