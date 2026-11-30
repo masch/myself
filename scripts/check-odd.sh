@@ -79,7 +79,9 @@ declares_open() {
 			continue
 		fi
 
-		line_lc="${line,,}"
+		# Lowercased with `tr`, not `${line,,}`: that expansion is Bash 4+, and macOS
+		# ships Bash 3.2 as /bin/bash, where it fails the whole gate with "bad substitution".
+		line_lc="$(printf '%s' "${line}" | tr '[:upper:]' '[:lower:]')"
 		line_lc="${line_lc%"${line_lc##*[![:space:]]}"}"
 		if [ "${line_lc}" = "- **status**: open" ]; then
 			return 0
