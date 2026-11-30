@@ -19,9 +19,12 @@ import type { CurrentUserPort } from "../../domain/reading.repository";
  *
  * Every new `reading_logs` row belongs to whoever is signed in when the read happens, and
  * the insert keeps working when nobody is: the read log is a local counter, so a missing
- * identity writes `NULL` instead of refusing the read. Rows that existed before the
- * migration that added the column stay `NULL` for ever — nothing backfills them and no read
- * invents an id for them.
+ * identity writes `NULL` instead of refusing the read. An ownerless row stays `NULL` for
+ * ever — nothing backfills it and no read invents an id for it.
+ *
+ * The column arrives with the shared baseline (`0000_baseline`), which creates the whole
+ * schema in one pass, so there is no "before the column" database to upgrade from any more.
+ * What survives is the invariant: a row with no owner keeps no owner.
  *
  * Everything here runs against a real SQLite database through the real migrations and the
  * repository's public interface; the column itself is read back with SQL because the port
@@ -59,17 +62,6 @@ function createExpoSqliteAdapter(rawDb: Database): SQLiteDatabase {
     },
   } as unknown as SQLiteDatabase;
 }
-
-/** The bundle truncated to the pre-auth 0000-0005 migrations, which have no `user_id`. */
-const LEGACY_BUNDLE: MigrationBundle = {
-  ...SHARED_MIGRATIONS,
-  journal: {
-    ...SHARED_MIGRATIONS.journal,
-    entries: SHARED_MIGRATIONS.journal.entries.filter(
-      (entry) => entry.idx <= 5,
-    ),
-  },
-};
 
 const USER_ID = "e0000000-0000-4000-8000-000000000001";
 
@@ -227,28 +219,27 @@ describe("reading_logs attribution (S12, S21)", () => {
     expect(readings[0]?.readDates.length).toBe(1);
   });
 
-  it("keeps a pre-migration row at NULL and never backfills it", async () => {
+  it("keeps an ownerless row at NULL and never backfills it", async () => {
     const { db } = openDeviceDb();
-    await migrateDeviceDb(db, LEGACY_BUNDLE);
+    await migrateDeviceDb(db);
     await seedCatalog(db);
-    // Written by the pre-S21 code: no owner, and no column to hold one yet.
+    // A row written without an owner: `user_id` is nullable, so nothing is refused.
     await db.runAsync(
       "INSERT INTO reading_logs (id, reading_id, read_at) VALUES ('log-legacy', ?, '2026-01-02T08:00:00.000Z')",
       [READING_ID],
     );
 
-    await migrateDeviceDb(db);
     await seedSignedInUser(db);
 
     const repo = new SqliteReadingRepository(db, SIGNED_IN);
 
-    // Reads the migration did not write to. Both must come back with the legacy row.
+    // Reads the repository did not write to. Both must come back with the ownerless row.
     const logs = await repo.getLogs(READING_ID as EntityId);
     expect(logs.map((log) => log.id)).toEqual(["log-legacy"]);
     const readings = await repo.getAll();
     expect(readings[0]?.readDates.length).toBe(1);
 
-    // The legacy row stays unattributed; the next read is attributed.
+    // The ownerless row stays unattributed; the next read is attributed.
     const newLogId = await repo.recordLog(READING_ID as EntityId);
     expect(await logRows(db)).toEqual([
       { id: "log-legacy", user_id: null },

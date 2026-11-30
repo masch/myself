@@ -1,42 +1,109 @@
--- Better Auth identity replaces the legacy `users` table (S3). Every foreign key that
--- pointed at `users.id` is repointed at `user.id` (S4), and `reading_logs` gains a
--- nullable `user_id` (S12).
+-- The single baseline for the whole schema: `user`/`session`/`account`/`verification`
+-- (Better Auth, S3), the curated catalog (`authors`, `meditation_readings`, its
+-- translations), device-owned domain rows (`tasks`, reflections, preferences, theme
+-- progress, program steps), and `reading_logs` with its nullable, `set null` owner
+-- (S12, S4, S21).
 --
--- Two things shape this file:
+-- This replaces the seven incremental migrations 0000-0006 (zero deployed data, so
+-- there is nothing to carry forward), which makes two compromises unnecessary:
 --
---   1. D1 (binding decision): the local domain rows that referenced the legacy
---      `users` rows are discarded, not migrated. There are zero production users and
---      zero server-side rows, so the server loss is nil; on a device the loss is
---      intentional and accepted. The DELETEs run first, so no foreign key ever sees a
---      row that points at a dropped table.
---   2. SQLite cannot alter a foreign key, so the four referencing tables are rebuilt:
---      drop, then create with the new reference. They are emptied first, so nothing
---      is copied — which is exactly what makes the rebuild a single pass on a device
---      database that already holds data.
+--   1. No `DELETE` of device-local rows. The old 0006 cleared `tasks`,
+--      `user_question_preferences`, `user_theme_progress`, `user_reflections` and
+--      `user_reflection_items` because the legacy `users` table could not be repointed
+--      in place, and discarded the rows rather than migrate them. A baseline creates
+--      those tables already pointing at `user.id`, so nothing is discarded.
+--   2. No `DROP`/recreate of the four referencing tables. SQLite cannot alter a foreign
+--      key, so the old 0006 rebuilt them; here they are created in their final shape once.
 --
--- `reading_logs` keeps its rows and gets a NULL `user_id`: read history is shared
--- content, and deleting an identity detaches the log instead of deleting it.
-DELETE FROM `user_reflection_items`;
+-- Formatting note: `` `version` ``, `` `user_id` `` and `` `config` `` sit inline on the
+-- preceding line because the seven-step chain added them with `ALTER TABLE ... ADD COLUMN`,
+-- and SQLite renders an added column that way in `sqlite_master`. Keeping that rendering
+-- keeps the stored schema text byte-identical to what the chain produced; moving those
+-- columns onto their own lines would change only whitespace, never the schema.
+CREATE TABLE IF NOT EXISTS `authors` (
+	`id` text PRIMARY KEY NOT NULL,
+	`name` text NOT NULL,
+	`bio` text,
+	`created_at` text NOT NULL,
+	CONSTRAINT "authors_name_not_empty" CHECK(length(trim("authors"."name")) > 0)
+);
 --> statement-breakpoint
-DELETE FROM `user_reflections`;
+CREATE UNIQUE INDEX IF NOT EXISTS `authors_name_unique` ON `authors` (`name`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `meditation_reading_translations` (
+	`reading_id` text NOT NULL,
+	`locale` text NOT NULL,
+	`title` text NOT NULL,
+	`content` text NOT NULL,
+	PRIMARY KEY(`reading_id`, `locale`),
+	FOREIGN KEY (`reading_id`) REFERENCES `meditation_readings`(`id`) ON UPDATE no action ON DELETE cascade,
+	CONSTRAINT "locale_valid" CHECK("meditation_reading_translations"."locale" IN ('es', 'en'))
+);
 --> statement-breakpoint
-DELETE FROM `user_theme_progress`;
+CREATE TABLE IF NOT EXISTS `meditation_readings` (
+	`id` text PRIMARY KEY NOT NULL,
+	`author_id` text NOT NULL,
+	`created_at` text NOT NULL, `version` integer DEFAULT 1 NOT NULL,
+	FOREIGN KEY (`author_id`) REFERENCES `authors`(`id`) ON UPDATE no action ON DELETE cascade
+);
 --> statement-breakpoint
-DELETE FROM `user_question_preferences`;
+CREATE TABLE IF NOT EXISTS `reading_logs` (
+	`id` text PRIMARY KEY NOT NULL,
+	`reading_id` text NOT NULL,
+	`read_at` text NOT NULL, `user_id` text REFERENCES `user`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`reading_id`) REFERENCES `meditation_readings`(`id`) ON UPDATE no action ON DELETE cascade
+);
 --> statement-breakpoint
-DELETE FROM `tasks`;
+CREATE INDEX IF NOT EXISTS `reading_logs_user_idx` ON `reading_logs` (`user_id`);
 --> statement-breakpoint
-DROP TABLE IF EXISTS `user_reflection_items`;
+CREATE TABLE IF NOT EXISTS `reflection_categories` (
+	`id` text PRIMARY KEY NOT NULL,
+	`slug` text NOT NULL,
+	`name` text NOT NULL,
+	`description` text DEFAULT '',
+	`created_at` text NOT NULL
+);
 --> statement-breakpoint
-DROP TABLE IF EXISTS `user_reflections`;
+CREATE UNIQUE INDEX IF NOT EXISTS `reflection_categories_slug_unique` ON `reflection_categories` (`slug`);
 --> statement-breakpoint
-DROP TABLE IF EXISTS `user_theme_progress`;
+CREATE TABLE IF NOT EXISTS `reflection_themes` (
+	`id` text PRIMARY KEY NOT NULL,
+	`category_id` text NOT NULL,
+	`title` text NOT NULL,
+	`description` text DEFAULT '',
+	`target_question_count` integer NOT NULL,
+	`catch_up_window_days` integer DEFAULT 2 NOT NULL,
+	`edit_window_days` integer DEFAULT 3 NOT NULL,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`category_id`) REFERENCES `reflection_categories`(`id`) ON UPDATE no action ON DELETE cascade
+);
 --> statement-breakpoint
-DROP TABLE IF EXISTS `user_question_preferences`;
+CREATE TABLE IF NOT EXISTS `theme_cohorts` (
+	`id` text PRIMARY KEY NOT NULL,
+	`theme_id` text NOT NULL,
+	`name` text NOT NULL,
+	`enrollment_start_date` text NOT NULL,
+	`enrollment_end_date` text NOT NULL,
+	`program_start_date` text NOT NULL,
+	`enrollment_grace_days` integer NOT NULL,
+	`status` text DEFAULT 'upcoming' NOT NULL,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`theme_id`) REFERENCES `reflection_themes`(`id`) ON UPDATE no action ON DELETE cascade
+);
 --> statement-breakpoint
-DROP TABLE IF EXISTS `tasks`;
---> statement-breakpoint
-DROP TABLE IF EXISTS `users`;
+CREATE TABLE IF NOT EXISTS `reflection_questions` (
+	`id` text PRIMARY KEY NOT NULL,
+	`category_id` text NOT NULL,
+	`theme_id` text,
+	`prompt` text NOT NULL,
+	`periodicity` text NOT NULL,
+	`preferred_time_of_day` text,
+	`response_type` text DEFAULT 'text' NOT NULL,
+	`is_default_suggested` integer DEFAULT 0 NOT NULL,
+	`order_index` integer DEFAULT 0 NOT NULL,
+	`created_at` text NOT NULL, `config` text,
+	FOREIGN KEY (`category_id`) REFERENCES `reflection_categories`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`theme_id`) REFERENCES `reflection_themes`(`id`) ON UPDATE no action ON DELETE set null
+);
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `user` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -100,10 +167,6 @@ CREATE TABLE IF NOT EXISTS `verification` (
 );
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `verification_identifier_idx` ON `verification` (`identifier`);
---> statement-breakpoint
-ALTER TABLE `reading_logs` ADD `user_id` text REFERENCES `user`(`id`) ON UPDATE no action ON DELETE set null;
---> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `reading_logs_user_idx` ON `reading_logs` (`user_id`);
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `tasks` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -177,3 +240,27 @@ CREATE TABLE IF NOT EXISTS `user_reflection_items` (
 );
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `user_reflection_items_reflection_idx` ON `user_reflection_items` (`reflection_id`);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `program_step_contents` (
+	`id` text PRIMARY KEY NOT NULL,
+	`question_id` text NOT NULL,
+	`video_url` text,
+	`preparatory_text` text,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`question_id`) REFERENCES `reflection_questions`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `program_step_contents_question_idx` ON `program_step_contents` (`question_id`);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `program_step_resources` (
+	`id` text PRIMARY KEY NOT NULL,
+	`step_content_id` text NOT NULL,
+	`kind` text NOT NULL,
+	`label` text NOT NULL,
+	`url` text NOT NULL,
+	`order_index` integer DEFAULT 0 NOT NULL,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`step_content_id`) REFERENCES `program_step_contents`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `program_step_resources_step_content_idx` ON `program_step_resources` (`step_content_id`);

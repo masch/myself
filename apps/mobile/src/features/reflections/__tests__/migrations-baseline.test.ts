@@ -43,30 +43,35 @@ async function tableExists(db: any, name: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-describe("incremental reflections migrations", () => {
-  it("applies 0005 on a database already migrated to 0004 and is idempotent", async () => {
+describe("the reflections tables in the shared baseline", () => {
+  it("creates the program-step tables in one pass and is idempotent", async () => {
     const rawDb = new Database(":memory:");
     const db = createExpoSqliteAdapter(rawDb);
 
-    // Step 1: apply the bundle truncated to entries 0000-0004, simulating an
-    // existing install. The truncated bundle is built from SHARED_MIGRATIONS so
-    // the production bundle stays untouched.
-    const upTo0004 = {
-      journal: {
-        entries: SHARED_MIGRATIONS.journal.entries.filter(
-          (entry) => entry.idx <= 4,
-        ),
-      },
-      migrations: SHARED_MIGRATIONS.migrations,
-    };
-    await runMigrations(db, upTo0004);
-    expect(await tableExists(db, "program_step_resources")).toBe(false);
-
-    // Step 2: apply the full bundle; 0005 adds the resources table.
+    // The baseline carries what 0001-0005 used to add step by step: reflections,
+    // preferences, theme progress and the program step content/resources.
     await runMigrations(db, SHARED_MIGRATIONS);
-    expect(await tableExists(db, "program_step_resources")).toBe(true);
+    for (const table of [
+      "reflection_categories",
+      "reflection_themes",
+      "theme_cohorts",
+      "reflection_questions",
+      "user_question_preferences",
+      "user_theme_progress",
+      "user_reflections",
+      "user_reflection_items",
+      "program_step_contents",
+      "program_step_resources",
+    ]) {
+      expect(await tableExists(db, table)).toBe(true);
+    }
 
     // The new table is usable: insert a resource and read it back.
+    await db.runAsync(
+      `INSERT INTO program_step_contents (id, question_id, created_at)
+       VALUES (?, ?, ?)`,
+      ["d-incremental-test", "q-incremental-test", "2026-01-01T00:00:00.000Z"],
+    );
     await db.runAsync(
       `INSERT INTO program_step_resources (id, step_content_id, kind, label, url, order_index, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -88,7 +93,7 @@ describe("incremental reflections migrations", () => {
       { id: "f-incremental-test", label: "Audio incremental", order_index: 1 },
     ]);
 
-    // Re-running the full bundle is a no-op: the row survives untouched.
+    // Re-running the bundle is a no-op: the row survives untouched.
     await runMigrations(db, SHARED_MIGRATIONS);
     const rowsAfter = (await db.getAllAsync(
       "SELECT id FROM program_step_resources",

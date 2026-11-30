@@ -1,12 +1,6 @@
 /// <reference path="../primitives/sql.d.ts" />
 import journal from "./meta/_journal.json";
-import m0000 from "./0000_hard_jigsaw.sql";
-import m0001 from "./0001_reflections_initial.sql";
-import m0002 from "./0002_item_list_reflections.sql";
-import m0003 from "./0003_add_readings_version.sql";
-import m0004 from "./0004_program_step_contents.sql";
-import m0005 from "./0005_program_step_resources.sql";
-import m0006 from "./0006_better_auth_identity.sql";
+import m0000 from "./0000_baseline.sql";
 
 export interface MigrationJournalEntry {
   idx: number;
@@ -27,15 +21,16 @@ export interface SharedMigrationsBundle {
   migrations: Record<string, string>;
 }
 
+/**
+ * The whole server-and-device schema in one baseline (auth identity, curated catalog,
+ * device-owned domain rows, read history). It replaces the seven incremental
+ * 0000-0006 migrations; there is no upgrade path from them, because this project has
+ * no deployed data. A database built by the old chain must be discarded and rebuilt,
+ * not migrated forward.
+ */
 export const SHARED_MIGRATIONS: SharedMigrationsBundle = {
   journal: journal as MigrationJournal,
   migrations: {
     m0000,
-    m0001,
-    m0002,
-    m0003,
-    m0004,
-    m0005,
-    m0006,
   },
 };
