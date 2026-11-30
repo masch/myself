@@ -414,7 +414,7 @@ api-db-shell: api-db-shell-local ## Open interactive SQL shell to local SQLite d
 .PHONY: api-db-shell-local
 api-db-shell-local: ## Open interactive SQL shell to local SQLite database
 	@if command -v sqlite3 >/dev/null 2>&1; then \
-		sqlite3 $(API_DIR)/local.db; \
+		sqlite3 -header -column $(API_DIR)/local.db; \
 	elif command -v turso >/dev/null 2>&1; then \
 		XDG_CONFIG_HOME= turso db shell file:$(API_DIR)/local.db; \
 	else \
@@ -519,3 +519,18 @@ prd-api-secret-put: ## Set a secret on production Worker (Usage: make prd-api-se
 	IFS= read -r -s -p "Enter secret value for $$name: " val; echo ""; \
 	cd $(API_DIR) && printf '%s' "$$val" | bun wrangler secret put "$$name"
 
+
+.PHONY: api-db-query
+api-db-query: ## Run one SQL query against the local database, with column names (Q="select ...")
+	@if [ -z "$(Q)" ]; then \
+		echo 'ERROR: pass a query as Q, for example:'; \
+		echo '  make api-db-query Q='\''select id, name, role from "user" limit 5'\'''; \
+		exit 1; \
+	fi
+	@sqlite3 -header -column $(API_DIR)/local.db "$(Q)"
+
+.PHONY: api-db-tables
+api-db-tables: ## List the local database tables with their row counts
+	@for t in $$(sqlite3 $(API_DIR)/local.db "select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name"); do \
+		printf '%-30s %s\n' "$$t" "$$(sqlite3 $(API_DIR)/local.db "select count(*) from \"$$t\"")"; \
+	done
