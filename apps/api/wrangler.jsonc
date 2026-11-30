@@ -15,6 +15,17 @@
   "vars": {
     "ENVIRONMENT": "production",
   },
+  // Cloudflare Email Service (S16, #171). The `send_email` binding is how the Worker
+  // sends verification and password-reset mail through Cloudflare, and the adapter in
+  // `src/services/email/cloudflare-email-sender.ts` takes it as a port named SEND_EMAIL.
+  // It is commented out because the vendor is a configuration decision, not a build one:
+  // `EMAIL_PROVIDER="cloudflare"` requires this binding, and `EMAIL_PROVIDER="resend"`
+  // needs none. Uncomment it in the environment that uses Cloudflare, whose account must
+  // own a domain onboarded to Cloudflare (Cloudflare Email Service will not send from an
+  // unverified domain). Add `"destination_address"` to restrict the binding to one
+  // recipient; omitting it is the unrestricted form Cloudflare offers on its paid plan.
+  //
+  // "send_email": [{ "name": "SEND_EMAIL" }],
   "env": {
     "staging": {
       "name": "myself-api-staging",

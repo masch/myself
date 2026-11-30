@@ -51,10 +51,67 @@ export type ApiBindings = {
   /**
    * Directory the development email sender writes messages to (S16), so a developer can
    * open the link without a mail client. Absent means the sender's own default (the
-   * system temp directory); a deployed environment has no sender at all (R1-002).
+   * system temp directory).
    */
   EMAIL_OUTBOX_DIR?: string;
+  /**
+   * The vendor a deployed environment sends through (#171, S16): `resend` or
+   * `cloudflare`, matched exactly. Absent means no vendor, which keeps the previous
+   * behaviour there (no sender plus one boot warning); an unknown or incomplete value is
+   * refused at configuration resolution instead of falling back to that warning.
+   */
+  EMAIL_PROVIDER?: string;
+  /**
+   * Resend API key of the account whose sending domain is verified (#171). Required when
+   * `EMAIL_PROVIDER` is `resend`, and a secret: it is set with `wrangler secret put`, never
+   * in `wrangler.jsonc`.
+   */
+  EMAIL_RESEND_API_KEY?: string;
+  /**
+   * The Worker's `send_email` binding (#171), declared in `wrangler.jsonc` and injected
+   * through the environment like any other binding. Required when `EMAIL_PROVIDER` is
+   * `cloudflare`; a local runtime has no such binding.
+   *
+   * `unknown` on purpose: the value arrives from an environment record that is typed as
+   * strings, and only the runtime value is trustworthy — `isSendEmailBinding` is what
+   * narrows it.
+   */
+  SEND_EMAIL?: unknown;
 };
+
+/**
+ * One message as a Cloudflare `send_email` binding takes it (#171, S16).
+ *
+ * The binding's own `send` accepts exactly these five fields (plus optional extras such as
+ * `replyTo`), so the adapter hands the interface's fields straight through.
+ */
+export interface SendEmailMessage {
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/**
+ * The Cloudflare Email Service binding, as a port (#171, S16).
+ *
+ * Declared structurally rather than imported from `cloudflare:workers`, for the same
+ * reason the execution context is (`auth.ts`): that specifier cannot be loaded by the Bun
+ * test runner, and a fake binding is all a test needs to assert what was sent.
+ */
+export interface SendEmailBinding {
+  send(message: SendEmailMessage): Promise<unknown>;
+}
+
+/** Whether an environment value is a usable `send_email` binding. */
+export function isSendEmailBinding(value: unknown): value is SendEmailBinding {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { send?: unknown }).send === "function"
+  );
+}
 
 export type ApiVariables = {
   authorRepo: AuthorRepository;

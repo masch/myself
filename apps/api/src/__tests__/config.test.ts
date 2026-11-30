@@ -399,3 +399,103 @@ describe("AppConfig & resolveEnvironment Unit Tests", () => {
     });
   });
 });
+
+/**
+ * The vendor half of the email configuration (S16).
+ *
+ * Resolution is where a configuration mistake has to stop: the sender factory is built
+ * once at boot, so a vendor named without what it needs would otherwise surface as a
+ * failed sign-up or reset later. Resolution is also environment-independent on purpose —
+ * the same values mean the same thing locally and in a deployment, and only the factory
+ * decides that a local run keeps sending to the development outbox.
+ */
+describe("email vendor configuration (S16)", () => {
+  const deployed = {
+    ENVIRONMENT: Environments.PRODUCTION,
+    TURSO_DATABASE_URL: ":memory:",
+    AUTH_SECRET: "unit-test-secret",
+  };
+
+  it("leaves the vendor unset when EMAIL_PROVIDER is absent or blank", () => {
+    expect(new AppConfig(deployed).email.vendor).toBeUndefined();
+    // Blank is the same as absent, like every other optional binding here: a value of
+    // spaces is a mistake, not a vendor named "".
+    expect(
+      new AppConfig({ ...deployed, EMAIL_PROVIDER: "   " }).email.vendor,
+    ).toBeUndefined();
+  });
+
+  it("refuses a vendor it does not know, naming the value and the allowed set", () => {
+    expect(
+      () => new AppConfig({ ...deployed, EMAIL_PROVIDER: "sendgrid" }),
+    ).toThrow(
+      'Invalid EMAIL_PROVIDER configuration: "sendgrid". Expected one of: resend, cloudflare',
+    );
+    // Matched exactly, like AUTH_COOKIE_SAME_SITE: a typo must not fall back to a default
+    // that would leave a deployment with no sender at all.
+    expect(
+      () => new AppConfig({ ...deployed, EMAIL_PROVIDER: "Resend" }),
+    ).toThrow('Invalid EMAIL_PROVIDER configuration: "Resend"');
+  });
+
+  it("refuses a vendor named without its credentials", () => {
+    expect(
+      () => new AppConfig({ ...deployed, EMAIL_PROVIDER: "resend" }),
+    ).toThrow(
+      'Missing required configuration: EMAIL_RESEND_API_KEY. EMAIL_PROVIDER="resend" requires it, because Resend authenticates every send with that key',
+    );
+    expect(
+      () =>
+        new AppConfig({
+          ...deployed,
+          EMAIL_PROVIDER: "resend",
+          EMAIL_RESEND_API_KEY: "   ",
+        }),
+    ).toThrow("Missing required configuration: EMAIL_RESEND_API_KEY");
+
+    expect(
+      () =>
+        new AppConfig({
+          ...deployed,
+          EMAIL_PROVIDER: "cloudflare",
+        }),
+    ).toThrow(
+      'Missing required configuration: SEND_EMAIL. EMAIL_PROVIDER="cloudflare" requires the Worker\'s send_email binding named SEND_EMAIL, which must expose a send function',
+    );
+    // Present but unusable is the same refusal: a binding is an object with a send
+    // function, not whatever a string-valued variable happened to be named.
+    expect(
+      () =>
+        new AppConfig({
+          ...deployed,
+          EMAIL_PROVIDER: "cloudflare",
+          SEND_EMAIL: "not-a-binding",
+        }),
+    ).toThrow("Missing required configuration: SEND_EMAIL");
+  });
+
+  it("resolves both vendors, trimming the key and passing the binding through", () => {
+    const resend = new AppConfig({
+      ...deployed,
+      EMAIL_FROM: "readings@myself.example",
+      EMAIL_PROVIDER: "resend",
+      EMAIL_RESEND_API_KEY: "  re_test_key  ",
+    });
+    expect(resend.email).toEqual({
+      from: "readings@myself.example",
+      outboxDir: undefined,
+      vendor: { provider: "resend", apiKey: "re_test_key" },
+    });
+
+    const binding = { send: async () => ({ messageId: "cf_123" }) };
+    const cloudflare = new AppConfig({
+      ...deployed,
+      EMAIL_PROVIDER: "cloudflare",
+      SEND_EMAIL: binding,
+    });
+    expect(cloudflare.email.vendor).toEqual({
+      provider: "cloudflare",
+      binding,
+    });
+  });
+});

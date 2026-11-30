@@ -29,6 +29,7 @@ import {
   type DbClient,
 } from "../../infrastructure/persistence/client";
 import { seedFromConfig } from "../../infrastructure/persistence/seed";
+import type { SendEmailBinding } from "../../types";
 
 const AUTH_SECRET = "dGhpcy1pcy1hLXRlc3Qtc2VjcmV0LWZvci1lbWFpbC1mbG93cw==";
 
@@ -80,6 +81,49 @@ function warningsWhile<T>(fn: () => T): { result: T; warnings: string[] } {
   } finally {
     console.warn = original;
   }
+}
+
+/**
+ * Captures every console stream for the duration of one flow.
+ *
+ * No token may reach a log line in a deployed environment (S16, R1-002), and the boot
+ * warning, Hono's request logger and the background dispatcher's failure line all print
+ * through these three streams, so a deployed flow is observed with all of them off the
+ * terminal.
+ */
+function captureConsole(): { lines: string[]; restore: () => void } {
+  const originals = {
+    log: console.log,
+    warn: console.warn,
+    error: console.error,
+  };
+  const lines: string[] = [];
+  for (const stream of ["log", "warn", "error"] as const) {
+    console[stream] = (...args: unknown[]) => {
+      lines.push(args.map((arg) => String(arg)).join(" "));
+    };
+  }
+  return {
+    lines,
+    restore: () => {
+      console.log = originals.log;
+      console.warn = originals.warn;
+      console.error = originals.error;
+    },
+  };
+}
+
+/** Polls a predicate: background dispatch settles after the response (S14). */
+async function waitUntil(
+  predicate: () => boolean,
+  what: string,
+): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${what}`);
 }
 
 describe("email flows over HTTP (S2, S16)", () => {
@@ -412,6 +456,168 @@ describe("email flows over HTTP (S2, S16)", () => {
       "RESET_PASSWORD_DISABLED",
     );
     expect(readdirSync(outbox).length).toBe(before);
+  });
+
+  /**
+   * A deployed environment with a vendor configured (#171, S2, S16).
+   *
+   * The `send_email` binding is taken as a port, so the whole deployed flow is observed
+   * without a Worker: what the vendor was asked to send is the assertion, and no token is
+   * allowed to appear in any log line on the way.
+   */
+  it("delivers verification and reset mail through the configured vendor in a deployment (#171)", async () => {
+    const sent: { to: string; subject: string; text: string; from: string }[] =
+      [];
+    const binding: SendEmailBinding = {
+      send: async (message) => {
+        sent.push(message);
+        return { messageId: `cf_${sent.length}` };
+      },
+    };
+    const config = AppConfig.from({
+      ENVIRONMENT: "production",
+      TURSO_DATABASE_URL: `file:${join(outbox, "..", "vendor.db")}`,
+      AUTH_SECRET,
+      EMAIL_FROM: "readings@myself.example",
+      EMAIL_PROVIDER: "cloudflare",
+      SEND_EMAIL: binding,
+    });
+    // The production database needs its schema: sign-up writes the auth tables, where
+    // the existing production case only ever reached the disabled reset endpoint.
+    await seedFromConfig(config);
+    const deployment = createApp(config);
+    const email = "vendor.mail@example.com";
+
+    const captured = captureConsole();
+    try {
+      const signUp = await deployment.request(
+        jsonRequest("/api/auth/sign-up/email", {
+          email,
+          password: OLD_PASSWORD,
+          name: "Vendor Mail",
+        }),
+      );
+      expect(signUp.status).toBe(200);
+
+      // The request T4 answered `400 RESET_PASSWORD_DISABLED` for: with a vendor it is
+      // answered `200`, and the message it schedules is what reaches the vendor.
+      const reset = await deployment.request(
+        jsonRequest("/api/auth/request-password-reset", {
+          email,
+          redirectTo: RESET_PASSWORD_DEEP_LINK,
+        }),
+      );
+      expect(reset.status).toBe(200);
+
+      await waitUntil(
+        () => sent.length === 2,
+        "both messages to reach the vendor",
+      );
+    } finally {
+      captured.restore();
+    }
+
+    const verification = sent.find((message) =>
+      message.subject.startsWith("Verify"),
+    );
+    expect(verification).toBeDefined();
+    // The envelope comes from configuration, the recipient from the account, and the
+    // link is the one the endpoint accepts — the same message the development sender
+    // writes to its outbox.
+    expect(verification!.from).toBe("readings@myself.example");
+    expect(verification!.to).toBe(email);
+    expect(verification!.text).toContain("/verify-email?token=");
+
+    const resetMessage = sent.find(
+      (message) => message.subject === "Reset your password",
+    );
+    expect(resetMessage).toBeDefined();
+    expect(resetMessage!.to).toBe(email);
+    expect(resetMessage!.text).toContain("/api/auth/reset-password/");
+
+    // No token reaches a log line in a deployed environment (R1-002).
+    const logged = captured.lines.join("\n");
+    expect(logged).not.toContain("token=");
+    expect(logged).not.toContain("/reset-password/");
+
+    // S23 is unchanged by a delivered sender: enforcement stays off, and the message is
+    // still requested through `sendOnSignUp`.
+    const options = createAuth(config).options;
+    expect(options.emailVerification?.sendOnSignUp).toBe(true);
+    expect(
+      (options.emailAndPassword as { requireEmailVerification?: boolean })
+        .requireEmailVerification,
+    ).toBeUndefined();
+  });
+
+  /**
+   * The failure mode that must not regress (S2, S16, #171): a vendor outage may never
+   * fail the request that scheduled the message.
+   *
+   * Better Auth hands the send to `advanced.backgroundTasks` (`waitUntil`), so the auth
+   * response is already written when the vendor refuses. Asserted for the two requests
+   * that send, with a binding that rejects like a network failure or a 500 would.
+   */
+  it("answers sign-up and reset even when the configured vendor fails (S2, S16)", async () => {
+    let attempts = 0;
+    const binding: SendEmailBinding = {
+      send: async () => {
+        attempts += 1;
+        throw new Error("Email Service returned 500");
+      },
+    };
+    const config = AppConfig.from({
+      ENVIRONMENT: "production",
+      TURSO_DATABASE_URL: `file:${join(outbox, "..", "failing-vendor.db")}`,
+      AUTH_SECRET,
+      EMAIL_PROVIDER: "cloudflare",
+      SEND_EMAIL: binding,
+    });
+    await seedFromConfig(config);
+    const deployment = createApp(config);
+    const email = "vendor.down@example.com";
+
+    const captured = captureConsole();
+    let signUpStatus: number;
+    let resetStatus: number;
+    try {
+      const signUp = await deployment.request(
+        jsonRequest("/api/auth/sign-up/email", {
+          email,
+          password: OLD_PASSWORD,
+          name: "Vendor Down",
+        }),
+      );
+      signUpStatus = signUp.status;
+
+      const reset = await deployment.request(
+        jsonRequest("/api/auth/request-password-reset", { email }),
+      );
+      resetStatus = reset.status;
+
+      // The send is really attempted, so the two answers above are not 200 because
+      // nothing was tried.
+      await waitUntil(() => attempts === 2, "both sends to reach the vendor");
+      await waitUntil(
+        () =>
+          captured.lines.some((line) =>
+            line.includes("Email Service returned 500"),
+          ),
+        "the dispatcher to log the failure",
+      );
+    } finally {
+      captured.restore();
+    }
+
+    expect(signUpStatus).toBe(200);
+    expect(resetStatus).toBe(200);
+    // The failure is visible to the operator, and it carries no link: the error the
+    // adapter raises names the vendor and the status, never the message body.
+    const logged = captured.lines.join("\n");
+    expect(logged).toContain("Failed to run background task");
+    expect(logged).toContain("Email Service returned 500");
+    expect(logged).toContain("500");
+    expect(logged).not.toContain("token=");
   });
 
   it("rotates the seeded admin credential through the reset flow (L21, T4)", async () => {

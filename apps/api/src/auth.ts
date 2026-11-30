@@ -295,8 +295,11 @@ export const ACCOUNT_LINKING_POLICY = {
  *   revokes all of that user's sessions, and it is a property of the reset flow rather
  *   than of the sender, so it does not depend on a vendor being configured.
  * - The sender itself is chosen in `services/email` (S16). A deployed environment gets
- *   no sender and one boot warning, because the only implementation that exists
- *   refuses to run there (R1-002).
+ *   the vendor `EMAIL_PROVIDER` names — Resend over HTTPS, or Cloudflare Email Service
+ *   through the `SEND_EMAIL` binding — and gets `undefined` plus one boot warning only
+ *   when no vendor is configured. The development implementation, which writes the
+ *   message to a file, refuses to run there (R1-002), so a local run never posts a live
+ *   token. With no vendor, a deployed reset answers `RESET_PASSWORD_DISABLED` (#171).
  * - `transaction` is enabled on the Drizzle adapter so Better Auth's
  *   `runWithTransaction` wraps a sign-up's `user` and `account` writes in one
  *   libSQL transaction (L22).
@@ -317,8 +320,8 @@ export function createAuth(config: AppConfig) {
   const db = createDb(config.database);
   const { secret, baseUrl, google, rateLimit, cookies } = config.auth;
   const encryptOAuthTokens = Boolean(secret);
-  // The only implementation today is the development one, so a deployed environment
-  // gets `undefined` here and one warning, never a sender that would log a token.
+  // Configured vendor in a deployed environment, the file-writing sender locally, and
+  // `undefined` (with one warning) when a deployment names no vendor at all.
   const emailSender = createEmailSender(config);
 
   // One warning per boot (createAuth runs once, when the app is built), not per

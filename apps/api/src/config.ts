@@ -1,5 +1,10 @@
-import type { ApiBindings, Environment } from "./types";
-import { Environments, isValidEnvironment, VALID_ENVIRONMENTS } from "./types";
+import type { ApiBindings, Environment, SendEmailBinding } from "./types";
+import {
+  Environments,
+  isSendEmailBinding,
+  isValidEnvironment,
+  VALID_ENVIRONMENTS,
+} from "./types";
 
 export interface DatabaseConfig {
   url: string;
@@ -315,20 +320,90 @@ export const DEPLOYED_ENVIRONMENTS: readonly Environment[] = [
 ];
 
 /**
+ * The vendors a deployed environment can send through (S16, #171).
+ *
+ * Two implementations exist and neither is more "supported" than the other, so which one
+ * is used is configuration: `EMAIL_PROVIDER` names it. Matched exactly, like
+ * `AUTH_COOKIE_SAME_SITE`, because a typo that fell back to "no vendor" would leave a
+ * deployment silently unable to deliver a reset link.
+ */
+export const EMAIL_VENDORS = ["resend", "cloudflare"] as const;
+
+export type EmailVendorName = (typeof EMAIL_VENDORS)[number];
+
+/**
+ * A vendor and what only it needs (#171).
+ *
+ * The credentials live next to the vendor rather than on `EmailConfig`: a Resend key
+ * means nothing to Cloudflare Email Service and vice versa, so the resolved shape cannot
+ * describe a half-configured vendor.
+ */
+export type EmailVendorConfig =
+  | { provider: "resend"; apiKey: string }
+  | { provider: "cloudflare"; binding: SendEmailBinding };
+
+/**
  * The email sender's configuration (S16).
  *
  * `from` is configuration and not a template literal because every real vendor sends
  * only from an address whose domain is verified on the account, so the value belongs
  * to the deployment. `outboxDir` is a development detail: where the development sender
- * writes the message a developer opens instead of using a mail client.
+ * writes the message a developer opens instead of using a mail client. `vendor` is
+ * absent when no vendor is configured, which is the previous behaviour a deployed
+ * environment kept until now.
  */
 export interface EmailConfig {
   from: string;
   outboxDir?: string;
+  vendor?: EmailVendorConfig;
 }
 
 /** Placeholder sender the development implementation records; no vendor accepts it. */
 export const DEFAULT_EMAIL_FROM = "no-reply@myself.local";
+
+/**
+ * Resolves the vendor, refusing a value this app cannot honour (#171).
+ *
+ * Fail-closed, in the same posture `AUTH_COOKIE_SAME_SITE` already has: an unknown name is
+ * refused rather than ignored, and a name without its credentials is refused rather than
+ * resolved into a sender that would fail on the first password reset. Both messages name
+ * the value and what is missing, and both are startup errors — the factory runs once, at
+ * boot, so this is where a configuration mistake belongs.
+ *
+ * Resolution is environment-independent: the same values mean the same thing locally and
+ * in a deployment, and whether a vendor is actually used is the factory's decision
+ * (`createEmailSender` keeps the development sender in development and test).
+ */
+function resolveEmailVendor(
+  bindings: Partial<ApiBindings>,
+): EmailVendorConfig | undefined {
+  const requested = bindings.EMAIL_PROVIDER?.trim();
+  if (!requested) return undefined;
+
+  if (!(EMAIL_VENDORS as readonly string[]).includes(requested)) {
+    throw new Error(
+      `Invalid EMAIL_PROVIDER configuration: "${requested}". Expected one of: ${EMAIL_VENDORS.join(", ")}`,
+    );
+  }
+
+  if (requested === "resend") {
+    const apiKey = bindings.EMAIL_RESEND_API_KEY?.trim();
+    if (!apiKey) {
+      throw new Error(
+        `Missing required configuration: EMAIL_RESEND_API_KEY. EMAIL_PROVIDER="resend" requires it, because Resend authenticates every send with that key`,
+      );
+    }
+    return { provider: "resend", apiKey };
+  }
+
+  const binding = bindings.SEND_EMAIL;
+  if (!isSendEmailBinding(binding)) {
+    throw new Error(
+      `Missing required configuration: SEND_EMAIL. EMAIL_PROVIDER="cloudflare" requires the Worker's send_email binding named SEND_EMAIL, which must expose a send function`,
+    );
+  }
+  return { provider: "cloudflare", binding };
+}
 
 export function resolveEmailConfig(
   bindings: Partial<ApiBindings> = {},
@@ -338,6 +413,7 @@ export function resolveEmailConfig(
     // Absent means "the sender picks its own default" (the system temp directory),
     // which is the right place for a file that must never be committed.
     outboxDir: bindings.EMAIL_OUTBOX_DIR?.trim() || undefined,
+    vendor: resolveEmailVendor(bindings),
   };
 }
 
@@ -388,6 +464,10 @@ export function getProcessEnv(): Partial<ApiBindings> {
     ADMIN_USER_PASSWORD: process.env.ADMIN_USER_PASSWORD,
     EMAIL_FROM: process.env.EMAIL_FROM,
     EMAIL_OUTBOX_DIR: process.env.EMAIL_OUTBOX_DIR,
+    EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+    EMAIL_RESEND_API_KEY: process.env.EMAIL_RESEND_API_KEY,
+    // `SEND_EMAIL` is a Worker binding, not an environment variable: it arrives through
+    // the environment object `AppConfig.from` is handed, never through `process.env`.
   };
 }
 
