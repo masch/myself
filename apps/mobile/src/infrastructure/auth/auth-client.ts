@@ -8,8 +8,10 @@ import {
   mapSessionUser,
   SESSION_TOKEN_STORAGE_FAILURE,
   type AuthApiPort,
+  type AuthFailure,
   type AuthResult,
   type EmailSignInInput,
+  type SignOutAnswer,
   type SignUpInput,
 } from "./session-service";
 import type { SessionTokenStorage } from "./session-token-storage.contract";
@@ -137,18 +139,20 @@ function toResult(raw: {
   error?: { code?: string; message?: string; status?: number } | null;
 }): AuthResult {
   if (raw.error) {
-    return {
-      user: null,
-      error: {
-        code: raw.error.code,
-        message: raw.error.message,
-        status: raw.error.status,
-      },
-    };
+    return { user: null, error: toFailure(raw.error) };
   }
 
   const data = raw.data as { user?: unknown } | null | undefined;
   return { user: data?.user ? mapSessionUser(data.user) : null, error: null };
+}
+
+/** The envelope's failure, as the app's own {@link AuthFailure}. */
+function toFailure(raw: {
+  code?: string;
+  message?: string;
+  status?: number;
+}): AuthFailure {
+  return { code: raw.code, message: raw.message, status: raw.status };
 }
 
 function transportFailure(error: unknown): AuthResult {
@@ -349,12 +353,24 @@ export function createAuthApi({
       );
     },
 
-    async signOut(token?: string) {
-      // The bearer identity is normally resolved from the store per request; a sign-out
-      // has already removed it, so the credential it just cleared is passed explicitly
-      // for this one call. Without it the server cannot match the request to a session
-      // and leaves it alive until it expires.
-      await client.signOut(
+    /**
+     * Ends the server session (S3).
+     *
+     * The bearer identity is normally resolved from the store per request; a sign-out has
+     * already removed it, so the credential it just cleared is passed explicitly for this one
+     * call. Without it the server cannot match the request to a session and leaves it alive
+     * until it expires.
+     *
+     * The answer is the response envelope's failure, because that is where the library reports
+     * an HTTP failure: it resolves with `{ data, error }` instead of rejecting, so awaiting the
+     * call and reading nothing reported a 500 as a completed revoke. Two things it deliberately
+     * does not do: it does not go through `call()`, because no token write belongs to a
+     * sign-out — the caller cleared the store before asking, and a credential captured here
+     * would undo exactly that — and it does not convert a thrown request, which the session
+     * service already reads as the same "unreachable" answer.
+     */
+    async signOut(token?: string): Promise<SignOutAnswer> {
+      const { error } = await client.signOut(
         token
           ? {
               fetchOptions: {
@@ -363,6 +379,8 @@ export function createAuthApi({
             }
           : undefined,
       );
+
+      return { error: error ? toFailure(error) : null };
     },
   };
 }

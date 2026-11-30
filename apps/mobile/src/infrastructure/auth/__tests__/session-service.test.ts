@@ -7,6 +7,8 @@ import {
   type AuthApiPort,
   type AuthResult,
   type SessionUser,
+  type SessionRevoke,
+  type SignOutAnswer,
 } from "../session-service";
 import type { SessionTokenStorage } from "../session-token-storage.contract";
 
@@ -98,6 +100,7 @@ function createApi(overrides: Partial<AuthApiPort> = {}) {
     },
     async signOut() {
       calls.push("signOut");
+      return { error: null } satisfies SignOutAnswer;
     },
     ...overrides,
   };
@@ -614,6 +617,7 @@ describe("createSessionService", () => {
       const { api } = createApi({
         async signOut() {
           seenByServer.push(await storage.get());
+          return { error: null };
         },
       });
       const service = createSessionService({ api, storage });
@@ -636,6 +640,7 @@ describe("createSessionService", () => {
       const { api } = createApi({
         async signOut(token) {
           captured.push(token);
+          return { error: null };
         },
       });
       const { storage, state } = createStorage("token-abc");
@@ -651,7 +656,7 @@ describe("createSessionService", () => {
     it("does not leave the device signed in when the revoke never answers", async () => {
       const { api } = createApi({
         async signOut() {
-          return new Promise<void>(() => {});
+          return new Promise<SignOutAnswer>(() => {});
         },
       });
       const { storage, state } = createStorage("token-abc");
@@ -722,7 +727,7 @@ describe("createSessionService", () => {
     it("reports a revoke that outlived its deadline as unreachable", async () => {
       const { api } = createApi({
         async signOut() {
-          return new Promise<void>(() => {});
+          return new Promise<SignOutAnswer>(() => {});
         },
       });
       const { storage } = createStorage("token-abc");
@@ -742,6 +747,87 @@ describe("createSessionService", () => {
       expect((outcome.revokeError as Error).message).toBe(
         "The sign-out request was not answered in time.",
       );
+    });
+
+    /**
+     * The retry is the same transition, so it has to end the same session (S3).
+     *
+     * The store is cleared before the request leaves — that is what makes the local sign-out
+     * authoritative — so after a revoke that failed there is nothing left to read, and a
+     * second attempt would ask the server to end a session it cannot attribute to anything.
+     * The credential is kept in memory for exactly that retry.
+     */
+    it("sends the credential the failed attempt could not revoke, with the store still cleared", async () => {
+      const attempts: (string | undefined)[] = [];
+      let refuse = true;
+      const { api } = createApi({
+        async signOut(token) {
+          attempts.push(token);
+          if (refuse) throw new Error("fetch failed");
+          return { error: null };
+        },
+      });
+      const { storage, state } = createStorage("token-abc");
+      const service = createSessionService({ api, storage });
+
+      const first = (await service.signOut()) as SessionRevoke;
+      expect(first.revoke).toBe("unreachable");
+      // The local half is authoritative: the device holds nothing after the first attempt.
+      expect(state.clears).toBe(1);
+      expect(state.token).toBeNull();
+
+      refuse = false;
+      expect(((await service.signOut()) as SessionRevoke).revoke).toBe(
+        "revoked",
+      );
+
+      // Both attempts aimed at the same session, and the store never got the token back.
+      expect(attempts).toEqual(["token-abc", "token-abc"]);
+      expect(state.sets).toEqual([]);
+      expect(state.token).toBeNull();
+
+      // The window closes with the session it was opened for.
+      await service.signOut();
+      expect(attempts).toEqual(["token-abc", "token-abc", undefined]);
+    });
+
+    it("drops the retained credential once a new session is established", async () => {
+      const attempts: (string | undefined)[] = [];
+      let refuseRevoke = true;
+      let refuseSignIn = true;
+      const { api } = createApi({
+        async signInEmail() {
+          return refuseSignIn
+            ? { user: null, error: { status: 500, message: "boom" } }
+            : { user: USER, error: null };
+        },
+        async signOut(token) {
+          attempts.push(token);
+          if (refuseRevoke) throw new Error("fetch failed");
+          return { error: null };
+        },
+      });
+      const { storage } = createStorage("token-abc");
+      const service = createSessionService({ api, storage });
+      const credentials = {
+        email: "myself@example.com",
+        password: "a-long-password",
+      };
+
+      await service.signOut();
+      // A sign-in that was refused established nothing, so the session the retry can still
+      // end is the one it had before.
+      await service.signIn(credentials).catch(() => {});
+
+      refuseSignIn = false;
+      await service.signIn(credentials);
+      refuseRevoke = false;
+      const outcome = (await service.signOut()) as SessionRevoke;
+
+      // The new session replaced the one the retained credential belonged to: revoking it
+      // from here would end a session the person already left.
+      expect(attempts).toEqual(["token-abc", undefined]);
+      expect(outcome.revoke).toBe("revoked");
     });
   });
 });

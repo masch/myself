@@ -102,8 +102,10 @@ export class HttpClient {
           headers,
           body: serializedBody,
           signal: controller.signal,
-          // Omitted entirely when this platform has no cookie transport, so a native
-          // request is unchanged from before the web target existed.
+          // Always stated, never left to the transport's default: native resolves it to
+          // `"omit"` (no cookie is wanted, and SDK 57's fetch inherits a runtime default
+          // otherwise) and web to `"include"` (the browser's session is the cookie). The
+          // key is omitted only for a caller that passed no mode at all.
           ...(this.credentials ? { credentials: this.credentials } : {}),
         });
       } catch (err: unknown) {

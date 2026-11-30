@@ -58,6 +58,18 @@ export interface AuthResult {
 }
 
 /**
+ * What the server answered about a revoke (T2, S3).
+ *
+ * There is no identity here: a revoke ends a session, it never establishes one. The failure is
+ * the response envelope's, because that is where the library reports an HTTP failure — it
+ * resolves with `{ data, error }` rather than rejecting, so a caller that only caught
+ * rejections reported a refused sign-out as a completed one.
+ */
+export interface SignOutAnswer {
+  error: AuthFailure | null;
+}
+
+/**
  * Why a restore could not judge the stored credential (T6c `M2`).
  *
  * `offline` is a transport failure (no response at all), `timeout` is the restore
@@ -106,10 +118,13 @@ export interface AuthApiPort {
   signUpEmail(input: SignUpInput): Promise<AuthResult>;
   getSession(): Promise<AuthResult>;
   /**
-   * Ends the server session. `token` is the credential the caller just cleared: the client
-   * reads the store lazily, so without it the request would identify nothing.
+   * Ends the server session and reports what the server said (S3).
+   *
+   * `token` is the credential the caller just cleared: the client reads the store lazily, so
+   * without it the request would identify nothing. Only an answer without a failure means the
+   * session is gone; a rejection is read the same way by the caller.
    */
-  signOut(token?: string): Promise<void>;
+  signOut(token?: string): Promise<SignOutAnswer>;
 }
 
 /** A failed sign-in or sign-up whose message is safe to show to the user. */
@@ -132,7 +147,12 @@ export class AuthenticationError extends Error {
  */
 export interface SessionRevoke {
   revoke: "revoked" | "unreachable";
-  /** Why the server could not be reached, when `revoke` is `"unreachable"`. */
+  /**
+   * Why the server did not end the session, when `revoke` is `"unreachable"`.
+   *
+   * Either what the transport threw (no answer arrived) or the failure the endpoint answered
+   * with, read out of the response envelope.
+   */
   revokeError?: unknown;
   /**
    * The cleared store's answer to "did clearing the token end the session?" (S3).
@@ -428,6 +448,23 @@ export function createSessionService({
   // stale. What the two agree on is the rule, not the number.
   const generation = createSessionGeneration();
 
+  /**
+   * The credential a revoke that failed still has to send (S3).
+   *
+   * The store is cleared before the request leaves — that is what makes the local sign-out
+   * authoritative — so the retry the person is offered has nothing left to read, and an
+   * attempt without it asks the server to end a session it cannot attribute to anything. The
+   * value is kept in memory only and never written back: the store staying empty is the very
+   * fact that makes the local sign-out complete.
+   *
+   * What clears it, and when: a revoke that reached the server (the session it identified is
+   * over), and a sign-in or sign-up that established a new identity (that session replaced
+   * this one, so revoking it later would end one the person already left). It cannot outlive
+   * the process either — the same lifetime as the notice that offers the retry — so a reload
+   * or a restart drops both.
+   */
+  let pendingRevoke: string | null = null;
+
   async function authenticate(result: AuthResult): Promise<SessionUser> {
     if (result.user) return result.user;
     throw new AuthenticationError(describeAuthFailure(result.error));
@@ -445,14 +482,25 @@ export function createSessionService({
       generation.begin();
       // One transition, two credential sources (S4). Detected structurally, so the email
       // shape every existing caller passes keeps taking the email path unchanged.
-      if ("idToken" in input) return signInWithGoogle(input.idToken);
-      return authenticate(await api.signInEmail(input));
+      const user =
+        "idToken" in input
+          ? await signInWithGoogle(input.idToken)
+          : await authenticate(await api.signInEmail(input));
+      // Only a session that actually exists supersedes the credential a failed revoke is still
+      // holding (S3): a refused sign-in leaves the person where they were, with the same live
+      // session to end.
+      pendingRevoke = null;
+      return user;
     },
 
     async signUp(input) {
       // The same supersession as a sign-in (T1 `S2`).
       generation.begin();
-      return authenticate(await api.signUpEmail(input));
+      const user = await authenticate(await api.signUpEmail(input));
+      // The same rule as a sign-in: a new identity replaces the one a failed revoke was
+      // still holding (S3).
+      pendingRevoke = null;
+      return user;
     },
 
     /**
@@ -473,6 +521,10 @@ export function createSessionService({
      * The answer also carries what the store itself says about clearing the token (S3), so
      * whoever keeps or drops the identity reads a fact about the store rather than guessing
      * it from the platform.
+     *
+     * A retry is the same transition, so it has to end the same session (S3): the credential
+     * the store no longer holds is the one the failed attempt kept in memory (the service's
+     * pending revoke), which is what lets the person's "Try again" do anything at all.
      */
     async signOut(): Promise<SessionRevoke> {
       // A sign-out ends the session every restore still in flight was judging.
@@ -480,20 +532,32 @@ export function createSessionService({
       // Read before the clear: the revoke has to identify which session to end, and the
       // store is empty by the time the request could look. The local clear stays first
       // and authoritative (T6c `m2`); the captured value travels with this one request.
-      const captured = await storage.get();
+      // A retry finds nothing in the store by definition, so the credential the previous
+      // attempt kept is what it sends (S3).
+      const captured = (await storage.get()) ?? pendingRevoke;
       await storage.clear();
 
       const attempt = await bounded<RevokeAttempt>(
         () =>
           api.signOut(captured ?? undefined).then(
-            (): RevokeAttempt => ({ kind: "revoked" }),
+            (answer): RevokeAttempt =>
+              answer.error
+                ? { kind: "failed", error: answer.error }
+                : { kind: "revoked" },
             (error: unknown): RevokeAttempt => ({ kind: "failed", error }),
           ),
         revokeDeadlineMs,
         () => ({ kind: "deadline" }),
       );
 
-      return withStoreCapability(classifyRevoke(attempt), storage);
+      const outcome = withStoreCapability(classifyRevoke(attempt), storage);
+
+      // The retained credential lives exactly as long as it can still be used (S3): an answer
+      // that says the session ended leaves nothing to revoke, and one that does not keeps it
+      // for the next press. The store is deliberately not part of this — it stays cleared.
+      pendingRevoke = outcome.revoke === "revoked" ? null : captured;
+
+      return outcome;
     },
 
     /**

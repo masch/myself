@@ -55,7 +55,7 @@ async function sourceOf(relativePath: string): Promise<string> {
 
 describe("web transport (S22, S26)", () => {
   it("sends the session cookie on a write", async () => {
-    // The web build resolves the `include` module, not the native `undefined` one.
+    // The web build resolves the `include` module, not the native `omit` one.
     expect(await webCredentials()).toBe("include");
 
     const calls = captureFetch();
@@ -84,8 +84,10 @@ describe("web transport (S22, S26)", () => {
 });
 
 describe("native transport (S8)", () => {
-  it("keeps the bearer header and asks for no credentials", async () => {
-    expect(await nativeCredentials()).toBeUndefined();
+  it("states that it sends no cookie instead of relying on the transport's default", async () => {
+    // `omit` is the statement, not the absence of one: the native transport inherits a
+    // runtime default, so asking for nothing has to be said or it is only an assumption.
+    expect(await nativeCredentials()).toBe("omit");
 
     const calls = captureFetch();
     const client = new HttpClient({
@@ -97,7 +99,7 @@ describe("native transport (S8)", () => {
 
     expect(calls).toHaveLength(1);
     // Native has no cookie jar to present, and its transport is the header.
-    expect(calls[0]!.init?.credentials).toBeUndefined();
+    expect(calls[0]!.init?.credentials).toBe("omit");
     expect(headersOf(calls[0]!).Authorization).toBe(
       "Bearer native-session-token",
     );

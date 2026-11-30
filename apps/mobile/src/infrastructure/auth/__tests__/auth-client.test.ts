@@ -22,6 +22,7 @@ import {
   describeAuthFailure,
   SESSION_TOKEN_STORAGE_FAILURE,
   type SessionRestore,
+  type SessionRevoke,
 } from "../session-service";
 import type { SessionTokenStorage } from "../session-token-storage.contract";
 import { deriveSessionGate } from "@/context/session-gate";
@@ -301,6 +302,141 @@ describe("auth client over the real API (S8 bearer transport)", () => {
       EXPECTED_SESSION_LIFETIME_MS,
     );
   });
+
+  /**
+   * A revoke the endpoint answered with a failure (S3).
+   *
+   * Better Auth reports an HTTP failure inside the response envelope (`{ data, error }`)
+   * instead of rejecting, so a sign-out that only caught rejections reported a 500 as a
+   * completed revoke: the credential was dropped and the session stayed live.
+   */
+  describe("a revoke the endpoint refused (S3)", () => {
+    /**
+     * A transport that fails the first `refusals` sign-outs with `status`.
+     *
+     * Every other request still reaches the real API, so the session itself is real and the
+     * only thing under test is what the client reads out of the refusal.
+     */
+    function refusingSignOut(options: { status: number; refusals: number }): {
+      fetchImpl: FetchLike;
+      authorizations: (string | null)[];
+    } {
+      const authorizations: (string | null)[] = [];
+      let refusals = options.refusals;
+
+      const fetchImpl: FetchLike = (input, init) => {
+        const path = new URL(String(input)).pathname;
+        if (!path.endsWith("/sign-out")) return inProcessFetch(input, init);
+
+        authorizations.push(new Headers(init?.headers).get("authorization"));
+        if (refusals === 0) return inProcessFetch(input, init);
+
+        refusals -= 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Internal Server Error",
+            }),
+            {
+              status: options.status,
+              headers: { "content-type": "application/json" },
+            },
+          ),
+        );
+      };
+
+      return { fetchImpl, authorizations };
+    }
+
+    it("reports the endpoint's refusal as unreachable, never as revoked", async () => {
+      const { fetchImpl } = refusingSignOut({ status: 500, refusals: 1 });
+      const { storage, state } = createStorage();
+      const api = createAuthApi({ baseUrl: BASE_URL, storage, fetchImpl });
+      const service = createSessionService({ api, storage });
+
+      await service.signIn({
+        email: DEMO_USER_EMAIL,
+        password: DEMO_USER_PASSWORD,
+      });
+      expect(state.token).toBeTruthy();
+
+      const outcome = (await service.signOut()) as SessionRevoke;
+
+      // The endpoint answered and did not end the session, which is not a completed sign-out.
+      expect(outcome.revoke).toBe("unreachable");
+      expect(outcome.revokeError).toMatchObject({ status: 500 });
+      // The local half is unchanged: the device no longer holds the credential.
+      expect(state.token).toBeNull();
+    });
+
+    it("reads every failure status the endpoint answers with, not only a server error", async () => {
+      // The library reports each of these the same way — in the envelope — and none of them
+      // ended the session, so none of them may be reported as one.
+      const { fetchImpl } = refusingSignOut({ status: 403, refusals: 1 });
+      const { storage } = createStorage();
+      const api = createAuthApi({ baseUrl: BASE_URL, storage, fetchImpl });
+      const service = createSessionService({ api, storage });
+
+      await service.signIn({
+        email: DEMO_USER_EMAIL,
+        password: DEMO_USER_PASSWORD,
+      });
+
+      const outcome = (await service.signOut()) as SessionRevoke;
+
+      expect(outcome.revoke).toBe("unreachable");
+      expect(outcome.revokeError).toMatchObject({ status: 403 });
+    });
+
+    it("ends the session on the retry, with the credential the cleared store no longer holds", async () => {
+      const { fetchImpl, authorizations } = refusingSignOut({
+        status: 500,
+        refusals: 1,
+      });
+      const { storage, state } = createStorage();
+      const api = createAuthApi({ baseUrl: BASE_URL, storage, fetchImpl });
+      const service = createSessionService({ api, storage });
+
+      await service.signIn({
+        email: DEMO_USER_EMAIL,
+        password: DEMO_USER_PASSWORD,
+      });
+      const oldToken = state.token;
+      expect(oldToken).toBeTruthy();
+
+      expect(((await service.signOut()) as SessionRevoke).revoke).toBe(
+        "unreachable",
+      );
+      expect(state.token).toBeNull();
+
+      // The second press is the same transition: it still has to end the session the first one
+      // started, even though the store it could read from is already empty.
+      expect(((await service.signOut()) as SessionRevoke).revoke).toBe(
+        "revoked",
+      );
+      expect(authorizations).toEqual([
+        `Bearer ${oldToken}`,
+        `Bearer ${oldToken}`,
+      ]);
+      expect(state.token).toBeNull();
+
+      // The retry ended the original session: its own credential resolves none any more.
+      const withOldToken = createAuthApi({
+        baseUrl: BASE_URL,
+        storage: {
+          async get() {
+            return oldToken;
+          },
+          async set() {},
+          async clear() {},
+        },
+        fetchImpl: inProcessFetch,
+      });
+      expect((await withOldToken.getSession()).user).toBeNull();
+    });
+  });
+
   describe("local credential storage failure (T6c m7)", () => {
     /** A store whose write fails the way a locked or unavailable keychain does. */
     function refusingStorage(): SessionTokenStorage {

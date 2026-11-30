@@ -14,4 +14,4 @@
  *
  * The bundler resolves this file instead of `request-credentials.ts` on web.
  */
-export const REQUEST_CREDENTIALS: RequestCredentials | undefined = "include";
+export const REQUEST_CREDENTIALS: RequestCredentials = "include";
