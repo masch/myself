@@ -22,7 +22,7 @@
     }
   },
   "scripts": {
-    "dev": "ENVIRONMENT=\"${ENVIRONMENT:-development}\" TURSO_DATABASE_URL=\"${TURSO_DATABASE_URL:-file:local.db}\" bun --hot src/index.ts",
+    "dev": "ENVIRONMENT=\"${ENVIRONMENT:-development}\" TURSO_DATABASE_URL=\"${TURSO_DATABASE_URL:-file:local.db}\" bun --env-file=.dev.vars --hot src/index.ts",
     "dev:turso-local": "TURSO_DATABASE_URL=\"http://127.0.0.1:8080\" wrangler dev --env development",
     "dev:turso-remote": "wrangler dev --env development",
     "deploy": "wrangler deploy",
