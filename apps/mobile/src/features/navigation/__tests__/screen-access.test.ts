@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   ADMIN_ROLE,
+  LINK_ROUTES,
   PRODUCER_ROLE,
   ROLES,
   SCREEN_ACCESS,
@@ -207,5 +208,49 @@ describe("the guard cannot loop", () => {
     expect(
       decideScreenAccess(RESTRICTED, segmentsFor(target), USER_ROLE),
     ).toEqual({ kind: "stay", screen: target });
+  });
+});
+
+/**
+ * The routes a link opens (D2).
+ *
+ * `reset-password` and `verify-email` are reachable *with* a session — that is the whole
+ * reason they are registered outside the protected groups: the person who follows the link
+ * in their email is usually already signed in on that device. The guard is mounted by
+ * session mode, not by route, so it sees them, and a matrix lookup would find no row and
+ * bounce them home: a reset form that never appears, or an address that never verifies.
+ */
+describe("the guard and the routes a link opens", () => {
+  for (const route of LINK_ROUTES) {
+    it(`leaves /${route} alone, for every role and for none`, () => {
+      for (const role of [...ROLES, null, undefined]) {
+        expect(
+          `${String(role)}/${route}:${JSON.stringify(decideScreenAccess(SCREEN_ACCESS, [route], role))}`,
+        ).toBe(
+          `${String(role)}/${route}:${JSON.stringify({ kind: "stay", screen: route })}`,
+        );
+      }
+    });
+  }
+
+  it("still sends a session away from the visitor-only screens", () => {
+    // The other half of D2: `sign-in` and `sign-up` belong to the branch with no session,
+    // so a session that reaches them is better off home.
+    for (const route of ["sign-in", "sign-up"]) {
+      expect(decideScreenAccess(SCREEN_ACCESS, [route], USER_ROLE)).toEqual({
+        kind: "redirect",
+        screen: "index",
+      });
+    }
+  });
+
+  it("still fails closed for something that is neither", () => {
+    // Exempting the anonymous list must not turn the guard into a pass-through.
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["not-a-route"], USER_ROLE).kind,
+    ).toBe("redirect");
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["(tabs)", "barter"], USER_ROLE).kind,
+    ).toBe("redirect");
   });
 });

@@ -1,4 +1,4 @@
-import { allows, type RoleMatrix } from "@myself/shared";
+import { allows, LINK_ROUTES, type RoleMatrix } from "@myself/shared";
 
 /**
  * The one guard of the authenticated tree (S1, D3, T1).
@@ -85,11 +85,7 @@ export function screenHref(screen: string): string {
  * hands `["barter-trade", "7"]` where the row says `barter-trade/[id]`. A path the matrix does
  * not know is `null` on purpose: it fails closed and the caller redirects.
  */
-function screenFor(
-  matrix: RoleMatrix,
-  segments: readonly string[],
-): string | null {
-  const candidate = screenNameFromSegments(segments);
+function screenFor(matrix: RoleMatrix, candidate: string): string | null {
   if (Object.hasOwn(matrix, candidate)) {
     return candidate;
   }
@@ -140,14 +136,29 @@ function fallbackScreen(
  *
  * The redirect target is always asked of the same matrix, which is what keeps the guard from
  * looping: a target it would refuse is not a target it returns (`screen-access.test.ts` walks
- * every denial twice to prove it).
+ * every denial twice to prove it). The one thing it does not ask about is the routes outside
+ * the session gate: those are reachable with a session by design, and exempting them is why
+ * a signed-in person can still follow a reset or verification link.
  */
 export function decideScreenAccess(
   matrix: RoleMatrix,
   segments: readonly string[],
   role: string | null | undefined,
 ): ScreenAccessDecision {
-  const screen = screenFor(matrix, segments);
+  const candidate = screenNameFromSegments(segments);
+
+  // The routes a link opens are none of this guard's business: they are reachable *with*
+  // a session on purpose, because the person following the link in their email is usually
+  // already signed in, which is why they sit outside the protected groups. The guard is
+  // mounted by session mode rather than by route, so it does see them, and asking the
+  // matrix would find no row and send them home — a reset form that never appears, an
+  // address that never verifies. `sign-in` and `sign-up` are deliberately not in this set:
+  // a session that reaches them is sent home, which is what a signed-in person wants.
+  if ((LINK_ROUTES as readonly string[]).includes(candidate)) {
+    return { kind: "stay", screen: candidate };
+  }
+
+  const screen = screenFor(matrix, candidate);
   if (screen !== null && allows(matrix, role, screen)) {
     return { kind: "stay", screen };
   }

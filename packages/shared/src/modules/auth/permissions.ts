@@ -132,10 +132,25 @@ export function canSeeScreen(
  * route tree is exactly {@link SCREEN_ACCESS} plus this list: a new screen cannot fall into
  * the anonymous gap unnoticed, and a route can never be both (the mobile test pins that).
  */
-export const ANONYMOUS_ROUTES = [
+/**
+ * The routes an emailed link opens, with or without a session (D2).
+ *
+ * A person who follows a reset or verification link is usually already signed in on that
+ * device, so these are reachable from inside the authenticated tree as well as outside it.
+ * The guard is mounted by session mode rather than by route, which is why it has to know
+ * them: asking the matrix would find no row and bounce a reset form that never appears or
+ * an address that never verifies.
+ */
+export const LINK_ROUTES = [
   "forgot-password",
   "reset-password",
-  "sign-in",
-  "sign-up",
   "verify-email",
+] as const;
+
+/** The routes that belong to a visitor with no session; a signed-in one is sent home. */
+export const SESSION_FREE_ROUTES = ["sign-in", "sign-up"] as const;
+
+export const ANONYMOUS_ROUTES = [
+  ...SESSION_FREE_ROUTES,
+  ...LINK_ROUTES,
 ] as const;
