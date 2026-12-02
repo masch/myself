@@ -3,7 +3,7 @@ import type { EntityId } from "../../primitives";
 /**
  * The single admin identity the server seed creates (S20).
  *
- * `S6` gates every curated-content write behind `requireRole("admin")`, so without a
+ * `S6` gates every curated-content write behind the `curateContent` capability, so without a
  * seeded admin nobody could write content at all. The seed is the only producer of
  * this role: the admin plugin's `/admin/set-role` endpoint is disabled
  * (`apps/api/src/auth.ts`), so no HTTP request can grant it.
