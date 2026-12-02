@@ -36,7 +36,11 @@ test.describe("E2E web simulation tab", () => {
     // load: the home tab asks for the database the simulation tab cannot own.
     await page.goto("/");
 
-    await expect(page.getByTestId(NOTICE)).toBeVisible({ timeout: 30000 });
+    // The tab bar renders in a simulation tab — the gondola has to be reachable from
+    // inside one — so every database-backed tab explains, and the assertion is scoped
+    // to the tab the person is looking at instead of counting notices app-wide.
+    const homePanel = page.getByRole("tabpanel", { name: "Home" });
+    await expect(homePanel.getByTestId(NOTICE)).toBeVisible({ timeout: 30000 });
     // The router error boundary is the failure this replaces.
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
     await expect(
@@ -44,12 +48,13 @@ test.describe("E2E web simulation tab", () => {
     ).toHaveCount(0);
 
     // The explanation is not a dead end: it carries the way back to the gondola.
-    await page.getByRole("button", { name: BACK_TO_GONDOLA }).click();
+    await homePanel.getByRole("button", { name: BACK_TO_GONDOLA }).click();
     await expect(page.getByTestId("active-producer-name")).toHaveText(
       "Vermut Sabado",
       { timeout: 30000 },
     );
-    await expect(page.getByTestId(NOTICE)).toHaveCount(0);
+    // Back on the gondola, the explanation is no longer the surface the person sees.
+    await expect(homePanel.getByTestId(NOTICE)).not.toBeVisible();
   });
 
   test("leaves a normal tab on the home screen", async ({ page }) => {
