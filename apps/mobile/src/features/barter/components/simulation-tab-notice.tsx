@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import { AppButton, EmptyState } from "@/components";
 import { colors, spacing } from "@/theme";
 
@@ -11,8 +11,16 @@ import { colors, spacing } from "@/theme";
  * the POC needs two tabs of one origin to simulate two producers. The isolation
  * stays; what this screen removes is the crash plus the dead end, by naming the
  * reason and offering the gondola back.
+ *
+ * It reads the router with the hook rather than the module-level `router` singleton: since
+ * T3 this component is reached from the tab screens themselves (through
+ * `RequiresLocalDatabase`), and the tab screens are rendered by unit tests whose preload
+ * mock of `expo-router` carries `useRouter` but not the singleton, so the singleton made the
+ * whole screen tree unimportable there.
  */
 export function SimulationTabNotice() {
+  const router = useRouter();
+
   return (
     <EmptyState
       testID="simulation-tab-notice"

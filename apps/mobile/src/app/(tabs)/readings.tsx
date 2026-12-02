@@ -22,8 +22,9 @@ import { useSession } from "@/context/session-context";
 import { confirmDelete } from "@/features/readings/confirm-delete";
 import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
 import { appErrorHandler } from "@/infrastructure/errors/mobile-error-handler";
+import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 
-export default function ReadingsScreen() {
+function ReadingsScreen() {
   // Curated-content writes need the `curateContent` capability (S6, S20); a session
   // without it gets the catalog read-only instead of buttons the API would answer 403.
   const { user } = useSession();
@@ -269,3 +270,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
 });
+
+/**
+ * The tab's route: this screen reads readings from the local database.
+ *
+ * A barter simulation tab renders the app shell without the SQLite providers, so the guard
+ * decides whether the screen is rendered at all — and it has to sit above `ReadingsScreen`,
+ * whose hooks reach for the database (see `RequiresLocalDatabase`).
+ */
+export default function ReadingsRoute() {
+  return (
+    <RequiresLocalDatabase>
+      <ReadingsScreen />
+    </RequiresLocalDatabase>
+  );
+}

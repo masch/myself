@@ -42,6 +42,7 @@ import {
   type ReflectionsViewState,
 } from "@/features/reflections/reflections-view-params";
 import { useUrlViewState } from "@/hooks/use-url-view-state";
+import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 import { useProgramPreview } from "@/features/reflections/hooks/use-program-preview";
 import { type ActiveCohortProgressDetail } from "@/features/reflections/domain/ports/reflection.repository.port";
 import {
@@ -68,7 +69,7 @@ type SectionTab = "daily" | "cohorts";
  * Displays daily and cohort reflections, with answer and skip flows, routine
  * opt-out undo, and controls for reactivating paused questions.
  */
-export default function ReflectionsScreen() {
+function ReflectionsScreen() {
   const [currentTab, setCurrentTab] = useState<SectionTab>("daily");
 
   const {
@@ -1317,3 +1318,18 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs / 2,
   },
 });
+
+/**
+ * The tab's route: this screen reads its reflections and cohorts from the local database.
+ *
+ * A barter simulation tab renders the app shell without the SQLite providers, so the guard
+ * decides whether the screen is rendered at all — and it has to sit above
+ * `ReflectionsScreen`, whose hooks reach for the database (see `RequiresLocalDatabase`).
+ */
+export default function ReflectionsRoute() {
+  return (
+    <RequiresLocalDatabase>
+      <ReflectionsScreen />
+    </RequiresLocalDatabase>
+  );
+}

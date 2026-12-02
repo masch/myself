@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   ADMIN_ROLE,
+  PRODUCER_ROLE,
   ROLES,
   SCREEN_ACCESS,
   USER_ROLE,
@@ -72,8 +73,11 @@ describe("screen names", () => {
 });
 
 describe("decideScreenAccess — the authenticated tree's guard", () => {
-  it("keeps every screen for every catalogue role", () => {
-    // Today's matrix has no restriction: the mechanism must be silent until a row changes.
+  it("keeps every screen for every role its row allows", () => {
+    // The guard reads the same row the tab bar reads, so the answer per role is the row's
+    // answer: `stay` where the role is allowed, `redirect` where it is not. Until T3 every
+    // row allowed everybody and this was a list of `stay`; barter is the first row that
+    // makes the second half of the sentence observable.
     for (const role of ROLES) {
       for (const screen of Object.keys(SCREEN_ACCESS)) {
         const decision = decideScreenAccess(
@@ -81,11 +85,28 @@ describe("decideScreenAccess — the authenticated tree's guard", () => {
           segmentsFor(screen),
           role,
         );
+        const allowed =
+          SCREEN_ACCESS[screen as keyof typeof SCREEN_ACCESS][role];
         expect(`${role}/${screen}:${decision.kind}`).toBe(
-          `${role}/${screen}:stay`,
+          `${role}/${screen}:${allowed ? "stay" : "redirect"}`,
         );
       }
     }
+  });
+
+  it("redirects a plain user away from the barter tab", () => {
+    // Barter is a tab now, so the tab bar hides it — but a URL reaches a tab without the
+    // tab bar, and that is what the guard exists for. The decision is asserted, not the
+    // wiring: the authenticated tree mounts this guard beside the navigator.
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["(tabs)", "barter"], USER_ROLE),
+    ).toEqual({ kind: "redirect", screen: "index" });
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["(tabs)", "barter"], ADMIN_ROLE),
+    ).toEqual({ kind: "stay", screen: "barter" });
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["(tabs)", "barter"], PRODUCER_ROLE),
+    ).toEqual({ kind: "stay", screen: "barter" });
   });
 
   it("resolves a nested route to the row written with its placeholder", () => {
@@ -171,8 +192,13 @@ describe("the guard cannot loop", () => {
       ).toEqual({ kind: "stay", screen: target });
     }
 
-    // Both restricted rows must have been exercised, or the loop was never reached.
-    expect(denials).toBe(2);
+    // Every row that denies this role must have been exercised, or the loop was never
+    // reached. Derived from the matrix rather than counted by hand: this matrix denies
+    // `settings` and `modal`, and it spreads the real one, which denies `barter` too.
+    const denied = Object.keys(RESTRICTED).filter(
+      (screen) => !RESTRICTED[screen][USER_ROLE],
+    ).length;
+    expect(denials).toBe(denied);
   });
 
   it("keeps the target of an unknown route too", () => {

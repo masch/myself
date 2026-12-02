@@ -134,6 +134,18 @@ describe("canSeeScreen — navigation", () => {
     }
   });
 
+  it("restricts barter to the roles that trade", () => {
+    // Barter became a tab and the first restricted row of the matrix (S2, S4): a producer
+    // owns the trading surface and an admin can see it; the ordinary role may not. The row
+    // is the whole restriction — nothing in the navigation layer repeats it.
+    expect(canSeeScreen(USER_ROLE, "barter")).toBe(false);
+    expect(canSeeScreen(ADMIN_ROLE, "barter")).toBe(true);
+    expect(canSeeScreen(PRODUCER_ROLE, "barter")).toBe(true);
+    // A value carrying several roles is judged per role, so a producer that is also an
+    // ordinary user still trades.
+    expect(canSeeScreen(`${USER_ROLE},${PRODUCER_ROLE}`, "barter")).toBe(true);
+  });
+
   it("leaves the routes outside the session gate to their own list", () => {
     // They are not screens of the authenticated tree: a person following an emailed link
     // has no session yet, so a row here would describe a session that cannot exist.

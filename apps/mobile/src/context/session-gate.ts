@@ -46,7 +46,7 @@ export type AppShellMode = "authenticated" | "unauthenticated" | "ungated";
 
 /** The two route branches a shell mode registers. */
 export interface AppShellScreens {
-  /** The app screens — tabs, modals, dev showcase, barter. */
+  /** The app screens — the tab group (the gondola is one of its tabs), modals, dev showcase. */
   app: boolean;
   /** The sign-in and sign-up screens. */
   auth: boolean;

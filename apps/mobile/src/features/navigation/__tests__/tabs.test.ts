@@ -1,7 +1,13 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
-import { ADMIN_ROLE, ROLES, SCREEN_ACCESS, USER_ROLE } from "@myself/shared";
+import {
+  ADMIN_ROLE,
+  PRODUCER_ROLE,
+  ROLES,
+  SCREEN_ACCESS,
+  USER_ROLE,
+} from "@myself/shared";
 import { TABS, visibleTabs } from "../tabs";
 
 /**
@@ -35,6 +41,9 @@ describe("tab catalogue", () => {
       .map((entry) => entry.replace(/\.tsx$/, ""))
       .sort();
 
+    // Six routes since barter became a tab (T3): the five content tabs plus the gondola.
+    expect(routes).toHaveLength(6);
+
     const names: string[] = TABS.map((tab) => tab.name).sort();
     expect(names).toEqual(routes);
   });
@@ -66,11 +75,18 @@ describe("visibleTabs", () => {
     }
   });
 
-  it("shows today's catalogue to both roles", () => {
-    // Every row allows both roles right now; this is the statement a future restriction
-    // has to come and change, in the matrix and nowhere else.
-    const all = TABS.map((tab) => tab.name);
-    expect(visibleTabs(USER_ROLE).map((tab) => tab.name)).toEqual(all);
-    expect(visibleTabs(ADMIN_ROLE).map((tab) => tab.name)).toEqual(all);
+  it("hides barter from a role that may not trade, and nothing else", () => {
+    // Barter is the first restricted row: the ordinary role does not get the gondola, and
+    // the two roles that trade get the whole catalogue. This is the statement the matrix
+    // makes, applied by the catalogue, in catalogue order.
+    const names = (role: string | null) =>
+      visibleTabs(role).map((tab) => tab.name);
+    const catalogue = TABS.map((tab) => tab.name);
+
+    expect(names(USER_ROLE)).toEqual(
+      catalogue.filter((name) => name !== "barter"),
+    );
+    expect(names(ADMIN_ROLE)).toEqual(catalogue);
+    expect(names(PRODUCER_ROLE)).toEqual(catalogue);
   });
 });

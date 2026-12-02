@@ -13,7 +13,7 @@ import type {
  * for itself. Restricting a tab is a change to its row in the matrix, never to this file.
  *
  * Since the matrix covers every authenticated screen, a `ScreenName` is not necessarily a
- * tab: this catalogue is the subset the tab bar renders, and it stays five entries.
+ * tab: this catalogue is the subset the tab bar renders, and it stays six entries.
  *
  * The one thing this file still owns is the catalogue the matrix cannot know: the order of
  * the tabs and the icons the two platforms use.
@@ -34,6 +34,13 @@ export const TABS = [
     name: "index",
     label: "Home",
     icon: { sf: "house.fill", md: "home" },
+  },
+  {
+    // The trading surface (S2). Its row is the first restricted one in the matrix, so this
+    // entry is visible to a producer and an admin and hidden from an ordinary session.
+    name: "barter",
+    label: "Góndola",
+    icon: { sf: "cart.fill", md: "shopping_cart" },
   },
   {
     name: "meditation",

@@ -42,6 +42,7 @@ import {
   spacing,
   typography,
 } from "@/theme";
+import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 
 function formatTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -65,7 +66,7 @@ function ScreenAwake() {
   return null;
 }
 
-export default function MeditationScreen() {
+function MeditationScreen() {
   // The lock is taken only while a session is running and this screen is the one on
   // top: the tab navigator keeps every tab mounted, so an unconditional hook held a
   // lock for a session the user might not even be looking at.
@@ -1022,3 +1023,18 @@ const styles = StyleSheet.create({
     lineHeight: lineHeights.xs,
   },
 });
+
+/**
+ * The tab's route: this screen reads its readings and its program from the local database.
+ *
+ * A barter simulation tab renders the app shell without the SQLite providers, so the guard
+ * decides whether the screen is rendered at all — and it has to sit above
+ * `MeditationScreen`, whose hooks reach for the database (see `RequiresLocalDatabase`).
+ */
+export default function MeditationRoute() {
+  return (
+    <RequiresLocalDatabase>
+      <MeditationScreen />
+    </RequiresLocalDatabase>
+  );
+}

@@ -1,0 +1,63 @@
+import { describe, expect, it } from "bun:test";
+import {
+  ADMIN_ROLE,
+  PRODUCER_ROLE,
+  ROLES,
+  SCREEN_ACCESS,
+  USER_ROLE,
+} from "@myself/shared";
+import { canRenderTabBar } from "../tab-gate";
+
+/**
+ * The gate in front of the tab navigator (S1, S2, T3).
+ *
+ * `NativeTabs` refuses to display a *focused* tab whose trigger is `hidden`:
+ * `NativeBottomTabsNavigator` filters the routes by `hidden` and, when the focused one is not
+ * among what is left, throws in development ("The focused tab in NativeTabsView cannot be
+ * displayed", `node_modules/expo-router/build/native-tabs/NativeBottomTabsNavigator.js:105`)
+ * and silently focuses the first visible tab in production. That throw happens during render,
+ * so no effect — including the screen guard's redirect — can correct it first.
+ *
+ * Barter is the first restricted row, which makes that state reachable: a `user` who types
+ * `/barter` or follows a deep link focuses a tab their role may not see. The navigator
+ * therefore renders only when the guard's own decision is not a refusal, which is what these
+ * cases pin. The decision itself is `decideScreenAccess`, so there is one rule, not two.
+ */
+describe("canRenderTabBar", () => {
+  it("refuses to render a tab the session may not see, even when it is focused", () => {
+    // The deep-link path: `(tabs)/barter` is the focused route and the role is refused, so
+    // the navigator must not be given this state at all.
+    expect(canRenderTabBar(["(tabs)", "barter"], USER_ROLE)).toBe(false);
+  });
+
+  it("renders when the role may see the focused tab", () => {
+    expect(canRenderTabBar(["(tabs)", "barter"], ADMIN_ROLE)).toBe(true);
+    expect(canRenderTabBar(["(tabs)", "barter"], PRODUCER_ROLE)).toBe(true);
+  });
+
+  it("never refuses a screen the matrix allows", () => {
+    // The gate may only remove a state the guard is already refusing; blocking anything else
+    // would leave an allowed screen without a tab bar.
+    for (const role of ROLES) {
+      for (const screen of Object.keys(SCREEN_ACCESS)) {
+        const allowed =
+          SCREEN_ACCESS[screen as keyof typeof SCREEN_ACCESS][role];
+        if (!allowed) {
+          continue;
+        }
+        const segments = screen === "index" ? ["(tabs)"] : ["(tabs)", screen];
+        expect(`${role}/${screen}:${canRenderTabBar(segments, role)}`).toBe(
+          `${role}/${screen}:true`,
+        );
+      }
+    }
+  });
+
+  it("still renders for a session the guard cannot redirect anywhere", () => {
+    // No visible screen is the notice's state, not a redirect: the tab bar renders
+    // `NoTabAccessNotice` and an unknown role still gets the explanation instead of a blank
+    // frame.
+    expect(canRenderTabBar([], null)).toBe(true);
+    expect(canRenderTabBar([], "superuser")).toBe(true);
+  });
+});

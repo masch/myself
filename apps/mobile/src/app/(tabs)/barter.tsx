@@ -45,6 +45,17 @@ const GONDOLA_WINDOW_SIZE = 7;
 /** FlatList asks repeatedly: the package id is the row identity. */
 const gondolaKeyExtractor = (pkg: GondolaPackage) => pkg.id;
 
+/**
+ * The gondola, as a tab (S2, T3).
+ *
+ * It used to be a pushed screen in the root stack, which is why its container claimed only
+ * the bottom safe-area edge and the header owned the rest. A tab has no header and no
+ * parent to go back to: the tab bar is the way out, and the container owns the whole safe
+ * area again.
+ *
+ * It touches no SQLite, so it is one of the two screens a barter simulation tab can render
+ * (the other is the inbox) — the reason the screen lives inside the tab group at all.
+ */
 export default function BarterScreen() {
   const toast = useToast();
   const {
@@ -271,11 +282,12 @@ export default function BarterScreen() {
       {/* Virtualised: 1531 packages cannot be a `map` inside a scroll view. The
           container owns the safe area, the gutter and the software keyboard, so
           the list is the screen's root the way `ScreenContainer.Scroll` is
-          elsewhere. `edges` is bottom only: the stack header above this screen
-          already owns the status bar, and insetting for it again spent ~56dp of
-          a phone screen on nothing. */}
+          elsewhere. Since barter became a tab (T3) there is no stack header above
+          this screen, so the container's default edges own the status bar too —
+          the same geometry the other tabs scroll in.
+          No back control: a tab has no parent screen to go back to, and the tab bar
+          (or, on a pushed route, the header it belongs to) is where leaving lives. */}
       <ScreenContainer.List
-        edges={["bottom"]}
         // The gutter belongs to the rows, not to the container: the switcher, the
         // filter bar, the search row and the card each carry `spacing.md`, so the
         // container's default padding added a second inset on top of theirs and

@@ -72,9 +72,11 @@ export function can(
  * `apps/mobile/src/app` — without the `.tsx` extension and without a group segment, using
  * `/` for nesting.
  *
- * The row set is the whole authenticated tree, not the five tabs: a screen outside the tab
+ * The row set is the whole authenticated tree, not the tabs: a screen outside the tab
  * group is reached as easily as a tab (from the home screen, a deep link or a push), and a
  * matrix that only answers for the tab bar leaves every other screen to whoever renders it.
+ * The rows are declared in the order the tab bar renders the tabs, which is also the order
+ * the guard picks a redirect target from: the first row a role may see.
  * Group segments do not appear in a URL (`(tabs)`) and therefore not in a name either, so
  * the tab rows are plain file names and `TabSpec.name` is typed as {@link ScreenName}: a tab
  * whose route has no row here does not compile, and a row with no route file fails the mobile
@@ -91,12 +93,16 @@ export function can(
 export const SCREEN_ACCESS = {
   // The tab group, in the order the tab bar renders it.
   index: { user: true, admin: true, producer: true },
+  // The trading surface, and the first restricted row of this matrix: a producer answers
+  // trades and an admin may look, while the ordinary role is not a party to either side.
+  // `producer` is not a second admin — `curateContent` stays admin-only, so the two roles
+  // are not a hierarchy.
+  barter: { user: false, admin: true, producer: true },
   meditation: { user: true, admin: true, producer: true },
   readings: { user: true, admin: true, producer: true },
   reflections: { user: true, admin: true, producer: true },
   settings: { user: true, admin: true, producer: true },
   // Screens pushed on top of the tab bar.
-  barter: { user: true, admin: true, producer: true },
   "barter-inbox": { user: true, admin: true, producer: true },
   "barter-trade/[id]": { user: true, admin: true, producer: true },
   "dev-showcase": { user: true, admin: true, producer: true },

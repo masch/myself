@@ -25,6 +25,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
+import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 import { useState } from "react";
 import { Alert, Platform, StyleSheet, View } from "react-native";
 
@@ -68,7 +69,7 @@ const LANGUAGES = [
  * refuses a press while it is. A second press would ask the service a second time and drop the
  * query cache a second time, and its outcome would race the one the first press is waiting for.
  */
-export default function SettingsScreen() {
+function SettingsScreen() {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -785,3 +786,18 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 });
+
+/**
+ * The tab's route: this screen opens the local database to reset it.
+ *
+ * A barter simulation tab renders the app shell without the SQLite providers, so the guard
+ * decides whether the screen is rendered at all — and it has to sit above `SettingsScreen`,
+ * whose first hook asks for the database (see `RequiresLocalDatabase`).
+ */
+export default function SettingsRoute() {
+  return (
+    <RequiresLocalDatabase>
+      <SettingsScreen />
+    </RequiresLocalDatabase>
+  );
+}
