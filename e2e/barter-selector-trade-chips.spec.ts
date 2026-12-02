@@ -1,4 +1,6 @@
-import { test, expect } from "@playwright/test";
+// Signs in as the seeded admin before the test: the gondola is behind the session gate and
+// restricted to `admin` and `producer` (S2, T5).
+import { test, expect } from "./fixtures";
 
 /** The key the barter store persists its own state under. */
 const STORAGE_KEY = "p2p_barter_poc_state_v1";

@@ -6,8 +6,8 @@ import { colors, spacing } from "@/theme";
  *
  * Expo Router cannot register a navigator with zero tabs: every trigger being `hidden`
  * leaves the navigator without routes and crashes on the first render. A role the
- * catalogue does not know is therefore handled as its own state, the same way a
- * simulation tab handles a missing database — by naming the reason instead of throwing.
+ * catalogue does not know is therefore handled as its own state, by naming the reason
+ * instead of throwing.
  *
  * No product path reaches this: a sign-up writes `user`, and the seed writes `user` or
  * `admin`. A row edited by hand, or a role added to the catalogue before a tab allows it,

@@ -25,7 +25,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
-import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 import { useState } from "react";
 import { Alert, Platform, StyleSheet, View } from "react-native";
 
@@ -790,14 +789,9 @@ const styles = StyleSheet.create({
 /**
  * The tab's route: this screen opens the local database to reset it.
  *
- * A barter simulation tab renders the app shell without the SQLite providers, so the guard
- * decides whether the screen is rendered at all — and it has to sit above `SettingsScreen`,
- * whose first hook asks for the database (see `RequiresLocalDatabase`).
+ * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
+ * is no tree left that could render it without a database (T5).
  */
 export default function SettingsRoute() {
-  return (
-    <RequiresLocalDatabase>
-      <SettingsScreen />
-    </RequiresLocalDatabase>
-  );
+  return <SettingsScreen />;
 }

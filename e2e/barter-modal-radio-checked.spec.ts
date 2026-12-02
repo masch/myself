@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+// Signs in as the seeded admin before the test: barter is behind the session gate (T5).
+import { test, expect } from "./fixtures";
 
 /**
  * The offered side of the proposal modal is a cart (issue #162): each package

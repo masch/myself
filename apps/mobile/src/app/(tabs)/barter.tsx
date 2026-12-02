@@ -53,8 +53,9 @@ const gondolaKeyExtractor = (pkg: GondolaPackage) => pkg.id;
  * parent to go back to: the tab bar is the way out, and the container owns the whole safe
  * area again.
  *
- * It touches no SQLite, so it is one of the two screens a barter simulation tab can render
- * (the other is the inbox) — the reason the screen lives inside the tab group at all.
+ * It touches no SQLite, so it was also one of the two screens a barter simulation tab could
+ * render before T5 removed that mode; the reason the screen lives inside the tab group is
+ * that the gondola is a tab.
  */
 export default function BarterScreen() {
   const toast = useToast();

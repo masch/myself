@@ -37,12 +37,16 @@ export function deriveSessionGate(input: SessionGateInput): SessionGateState {
 }
 
 /**
- * Which navigator a resolved gate contributes (S13).
+ * Which navigator a resolved gate contributes (S13, T5).
  *
- * `ungated` is the barter simulation tab: it renders without the database and therefore
- * without a session, exactly as it did before authentication existed.
+ * Two modes, and both of them are a session state: there is no shell that renders an app
+ * route without one. The third mode, `ungated`, was the barter simulation tab — a tab opened
+ * with `?producerId=` rendered the app tree with no `SessionProvider` and no local database,
+ * which opened the gondola (and every other app route) to anyone holding the link. It was
+ * removed rather than kept behind the guards, so the union below is the whole answer to "what
+ * may this tree render".
  */
-export type AppShellMode = "authenticated" | "unauthenticated" | "ungated";
+export type AppShellMode = "authenticated" | "unauthenticated";
 
 /** The two route branches a shell mode registers. */
 export interface AppShellScreens {
@@ -59,12 +63,12 @@ export interface AppShellScreens {
  * including the modals and the dev showcase — for the simulation shell as a side effect of
  * a negation, and would have opened them for any mode added later without anyone noticing.
  * Here each mode names what it opens, and a mode nobody decided about is a type error and a
- * thrown error rather than a silently opened tree.
+ * thrown error rather than a silently opened tree — which is what a call still naming the
+ * removed `ungated` mode gets (T5): a throw, not the authenticated tree.
  */
 export function appShellScreens(mode: AppShellMode): AppShellScreens {
   switch (mode) {
     case "authenticated":
-    case "ungated":
       return { app: true, auth: false };
     case "unauthenticated":
       return { app: false, auth: true };

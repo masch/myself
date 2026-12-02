@@ -21,9 +21,6 @@ import { decideScreenAccess } from "./screen-access";
  * A refusal is the only state this blocks. `unreachable` — a role no row allows — is the tab
  * bar's own answer (`NoTabAccessNotice`), and a role the catalogue does not know must still
  * reach it, so that state renders.
- *
- * The barter simulation tab does not come through here: it mounts no session and no guard, so
- * it renders with the role it simulates (see `app-tabs.tsx`).
  */
 export function canRenderTabBar(
   segments: readonly string[],

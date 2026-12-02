@@ -1,8 +1,7 @@
-import { canSeeScreen, PRODUCER_ROLE } from "@myself/shared";
+import { canSeeScreen } from "@myself/shared";
 import { useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSession } from "@/context/session-context";
-import { isBarterSimulationTab } from "@/features/barter/simulation-tab";
 import { typography } from "@/theme";
 import { NoTabAccessNotice } from "./no-tab-access-notice";
 import { canRenderTabBar } from "./tab-gate";
@@ -26,49 +25,29 @@ import { TABS, visibleTabs } from "./tabs";
  * the right trade — a session whose permissions changed is a different session. Barter is
  * the first row that makes this observable: a session that gains or loses `producer` gains
  * or loses a tab, and the navigator resets with it.
+ *
+ * This is the only tab bar there is (T5). It used to answer `PRODUCER_ROLE` for a barter
+ * simulation tab, which rendered the tree with no session; that mode is gone, so the role
+ * comes from the session and nowhere else.
  */
 export function AppTabs() {
-  // A barter simulation tab renders the app shell without the SQLite providers and without
-  // a session, so there is no role to ask the matrix with. It still renders a tab bar, and
-  // since T3 it has to: barter is a tab, so the gondola is only reachable through the tab
-  // bar of that very tab. The role it answers with is the one it is simulating.
-  //
-  // The layouts used to replace the whole navigator here instead, which is exactly why
-  // barter could not live in the group: a navigator that is not rendered cannot show a tab.
-  // The screens that need a database explain that themselves now
-  // (`RequiresLocalDatabase`), so the tab bar is free to render everywhere.
-  if (isBarterSimulationTab()) {
-    return <TabBar role={PRODUCER_ROLE} />;
-  }
-
-  return <SessionTabs />;
-}
-
-/**
- * The tab bar of the signed-in session.
- *
- * A separate component, not an early return in {@link AppTabs}: `useSession` throws outside
- * its provider, and the simulation tab renders this tree without one. Choosing the
- * component before rendering it is what keeps the hook out of that branch.
- *
- * The navigator is withheld while the guard is refusing the current route, because a focused
- * tab whose trigger is `hidden` is a state `NativeTabs` cannot render: it throws in
- * development and quietly focuses the first visible tab in production, and it does so during
- * render, before the guard's redirect (an effect) can land. Barter is the first restricted
- * row, which is what makes that reachable — a `user` on `/barter` by deep link or typed URL.
- * `canRenderTabBar` asks the guard's own decision, so this is one rule applied twice rather
- * than a second interpretation of the matrix; the redirect itself still belongs to the guard.
- *
- * Withholding the navigator for a tick is not a state the person can act on: the guard
- * replaces the refused route in the same tick, and the next render asks again and gets a
- * `stay`. A role no screen allows is not withheld — that is `unreachable`, and the notice
- * below is its answer.
- */
-function SessionTabs() {
   const { user } = useSession();
   const segments = useSegments();
   const role = user?.role ?? null;
 
+  // The navigator is withheld while the guard is refusing the current route, because a
+  // focused tab whose trigger is `hidden` is a state `NativeTabs` cannot render: it throws in
+  // development and quietly focuses the first visible tab in production, and it does so
+  // during render, before the guard's redirect (an effect) can land. Barter is the first
+  // restricted row, which is what makes that reachable — a `user` on `/barter` by deep link
+  // or typed URL. `canRenderTabBar` asks the guard's own decision, so this is one rule
+  // applied twice rather than a second interpretation of the matrix; the redirect itself
+  // still belongs to the guard.
+  //
+  // Withholding the navigator for a tick is not a state the person can act on: the guard
+  // replaces the refused route in the same tick, and the next render asks again and gets a
+  // `stay`. A role no screen allows is not withheld — that is `unreachable`, and the notice
+  // below is its answer.
   if (!canRenderTabBar(segments, role)) {
     return null;
   }

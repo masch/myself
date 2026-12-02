@@ -8,8 +8,9 @@ import { PracticeScreen } from "@/features/practice/practice-screen";
  * switching the segment never rewrites the address, and the two views keep their own
  * addresses as separate pushed screens.
  *
- * No `RequiresLocalDatabase` here: `PracticeScreen` renders it above both views, because
- * either one may be the one reading the database.
+ * No database guard here: every route is reached beneath
+ * `DatabaseGate`, and `PracticeScreen` still wraps both views in it only because that call
+ * site has not been unwrapped yet.
  */
 export default function PracticeRoute() {
   return <PracticeScreen />;

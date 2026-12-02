@@ -1,4 +1,7 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+// Signs in as the seeded admin before each test: the shared addresses still carry the
+// producer, but following one is an authenticated entry like any other (T5).
+import { test, expect, type Locator, type Page } from "./fixtures";
+import { signInAsAdmin } from "./helpers/session";
 
 /**
  * The gondola view lives in the URL. Two consequences are asserted here, and both
@@ -82,6 +85,9 @@ test("a shared address opens the same gondola somewhere else", async ({
 
   try {
     const otherPage = await other.newPage();
+    // The other user still has to be a session: a shared link is an authenticated
+    // address, not the way in it used to be (T5).
+    await signInAsAdmin(otherPage);
     await otherPage.setViewportSize(PHONE);
     await otherPage.goto(shared);
 

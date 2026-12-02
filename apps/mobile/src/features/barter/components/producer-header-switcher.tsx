@@ -119,8 +119,8 @@ export function ProducerHeaderSwitcher({
   const [query, setQuery] = useState("");
   const [onlyWithActions, setOnlyWithActions] = useState(false);
 
-  // A simulation link only means something in a browser: the simulation is two
-  // same-origin tabs, so on native the affordance is not rendered at all.
+  // A producer link only means something in a browser: it is the address of the gondola,
+  // which someone pastes to another browser, so on native the affordance is not rendered.
   const canCopyLink = Platform.OS === "web";
 
   const tradeSummaries = useMemo(
@@ -352,8 +352,8 @@ export function ProducerHeaderSwitcher({
 
         {canCopyLink && (
           <ThemedText variant="caption1" style={styles.selectorCount}>
-            Copiá el link de un productor y abrilo en otra pestaña para operar
-            como la contraparte.
+            Copiá el link de un productor y compartilo: quien lo abra opera como
+            esa contraparte, con su propia cuenta.
           </ThemedText>
         )}
 

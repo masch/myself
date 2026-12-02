@@ -8,9 +8,9 @@ import { AppTabs } from "@/features/navigation/app-tabs";
  * five tabs needed one. That replacement is why barter had to live outside this group: a
  * navigator nobody renders has no tab to reach the gondola through.
  *
- * Since T3 the explanation belongs to the screens that need the database
- * (`RequiresLocalDatabase`), so this layout has nothing to decide and renders the tab bar
- * for every client, simulation tab included.
+ * Neither the replacement nor the mode behind it exists any more (T5): every route is
+ * reached beneath `DatabaseGate` and behind a session, so this layout has nothing to decide
+ * and renders the tab bar.
  */
 export default function TabLayout() {
   return <AppTabs />;

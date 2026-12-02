@@ -1,4 +1,6 @@
-import { test, expect } from "@playwright/test";
+// Signs in as the seeded admin before the test: the inbox is behind the session gate like
+// every other app route (T5).
+import { test, expect } from "./fixtures";
 
 /**
  * The inbox reject path, end to end: the button reaches the store with the

@@ -4,7 +4,6 @@ import { router, useFocusEffect } from "@/features/navigation/home-navigation";
 import { View, StyleSheet, Alert } from "react-native";
 import { useTasks } from "@/hooks/use-tasks";
 import { type TaskItem } from "@/infrastructure/persistence/database";
-import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 import {
   AppButton,
   AppIcon,
@@ -240,14 +239,9 @@ const styles = StyleSheet.create({
 /**
  * The tab's route: this screen reads tasks from the local database.
  *
- * A barter simulation tab renders the app shell without the SQLite providers, so the guard
- * decides whether the screen is rendered at all — and it has to sit above `HomeScreen`,
- * whose first hook asks for the database (see `RequiresLocalDatabase`).
+ * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
+ * is no tree left that could render it without a database (T5).
  */
 export default function HomeRoute() {
-  return (
-    <RequiresLocalDatabase>
-      <HomeScreen />
-    </RequiresLocalDatabase>
-  );
+  return <HomeScreen />;
 }
