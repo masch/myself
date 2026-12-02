@@ -40,8 +40,14 @@ tab layout into the screens that actually need a local database.
 
 **D6 (evidence).** `make check` green before this work: 1091 mobile tests, 267 API tests, lint with no errors, typecheck, `expo-doctor` 20/20. PR #175 (the matrix consolidation) was merged separately; this document starts from that state.
 
+**D7 (simulation tab).** A simulation tab has no session, so the tab bar there is rendered with `PRODUCER_ROLE`. Without a role the matrix would hide every tab and the gondola would be unreachable from the very tab that exists to view it. The consequence is coupling worth knowing: if barter's row ever stops allowing `producer`, a simulation tab focused on `/barter` hits the library's hidden-focused-tab throw in development, and nothing redirects it because no guard is mounted in that tree. Four tests and two e2e specs catch the row edit before a browser does; no compile-time guard exists.
+
+**D8 (render before effect).** With the first restricted row, a plain user opening `/barter` by deep link or typed URL made `NativeTabs` throw during render — the focused route was hidden — before the guard's effect could redirect. `SessionTabs` now withholds the navigator while the same `decideScreenAccess` refuses the current route, so the navigator is never handed that state; the guard then replaces the route within the tick. The gate renders `NoTabAccessNotice` for `unreachable` on purpose: a role that sees nothing should be told why, not shown a blank frame for a tick.
+
+**D9 (evidence).** `make check` green on the final slice: 1113 mobile tests, 275 API tests, 141 shared tests, lint with no errors, typecheck, `expo-doctor` 20/20. Commits: `56b55fa` (T1 screens and guard), `5ff3fba` (T2 producer role and seed), `b9b88d8` (T3 barter as a tab), `e64dcb9` (this document). The browser suite was run: 53 Playwright specs pass, including the simulation tab bar and the two-tab barter specs. One spec needed scoping and no assertion was weakened — a simulation tab now renders the tab bar, so each database-backed tab mounts its own notice and the assertion had to name the tab panel instead of counting notices app-wide. Still proven only by typecheck and the pure decision tests: the gate component's own render in the authenticated tree.
+
 - **Completion & Delivery**:
-  - T1: `SCREEN_ACCESS` (one row per authenticated route), `canSeeScreen`, the single route guard and the structural test.
-  - T2: `producer` in `ROLES`, its shared identity, API seed, local mirror and seed-test updates.
-  - T3: barter as a tab, `RequiresLocalDatabase` per screen, and the tab layouts no longer replacing the navigator.
+  - T1 (`56b55fa`): `SCREEN_ACCESS` (one row per authenticated route), `canSeeScreen`, the single route guard, the structural route-tree test and the tab gate.
+  - T2 (`5ff3fba`): `producer` in `ROLES`, its shared identity, the AppConfig credential binding documented in `.dev.vars.example`, and the extended seed tests.
+  - T3 (`b9b88d8`): barter as a tab restricted to `admin` and `producer`, `RequiresLocalDatabase` around the five SQLite screens, the tab layouts no longer replacing the navigator, and the Home card gated on the same question.
   - Verified with `make check` on each slice. Native RDD review unavailable: the provider still stops at `managed_assets_outdated`.
