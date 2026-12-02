@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { can } from "@myself/shared";
 import { View, StyleSheet } from "react-native";
 import { useReadings } from "@/hooks/use-readings";
 import { type MeditationReadingWithAuthor } from "@/infrastructure/persistence/database";
@@ -17,17 +18,16 @@ import {
   router,
   useFocusEffect,
 } from "@/features/readings/readings-navigation";
-import { canCurateContent } from "@/features/readings/curation-access";
 import { useSession } from "@/context/session-context";
 import { confirmDelete } from "@/features/readings/confirm-delete";
 import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
 import { appErrorHandler } from "@/infrastructure/errors/mobile-error-handler";
 
 export default function ReadingsScreen() {
-  // Curated-content writes are admin-only (S6, S20); a normal session gets the catalog
-  // read-only instead of buttons the API would answer with 403.
+  // Curated-content writes need the `curateContent` capability (S6, S20); a session
+  // without it gets the catalog read-only instead of buttons the API would answer 403.
   const { user } = useSession();
-  const canCurate = canCurateContent(user?.role);
+  const canCurate = can(user?.role, "curateContent");
 
   const {
     readings,

@@ -18,6 +18,7 @@ import {
   SEED_AUTHORS,
   SEED_READINGS,
   user,
+  USER_ROLE,
 } from "@myself/shared";
 import {
   createDb,
@@ -117,7 +118,7 @@ const DEMO_IDENTITY: SeedIdentity = {
   id: DEMO_USER_ID,
   name: DEMO_USER_NAME,
   email: DEMO_USER_EMAIL,
-  role: "user",
+  role: USER_ROLE,
 };
 
 /**

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { ADMIN_ROLE, DEFAULT_ROLE, isRole, ROLES } from "../roles";
+import {
+  ADMIN_ROLE,
+  DEFAULT_ROLE,
+  hasRole,
+  isRole,
+  parseRoles,
+  ROLES,
+  USER_ROLE,
+} from "../roles";
 
 describe("role catalogue (S5)", () => {
   it("holds every role exactly once", () => {
@@ -12,7 +20,16 @@ describe("role catalogue (S5)", () => {
 
   it("keeps the named roles inside the catalogue", () => {
     expect(ROLES).toContain(ADMIN_ROLE);
+    expect(ROLES).toContain(USER_ROLE);
     expect(ROLES).toContain(DEFAULT_ROLE);
+  });
+
+  it("names the ordinary role and uses it as the sign-up default", () => {
+    // Separate names on purpose: authorization lists mean "a user", while the default
+    // means "what a sign-up writes". Reusing one for the other makes a change to the
+    // sign-up default silently widen or narrow the app's gates.
+    expect(USER_ROLE).toBe("user");
+    expect(DEFAULT_ROLE).toBe(USER_ROLE);
   });
 
   it("rejects anything the app would silently fail to honour", () => {
@@ -39,6 +56,64 @@ describe("role catalogue (S5)", () => {
   it("accepts every declared role and nothing more", () => {
     for (const role of ROLES) {
       expect(isRole(role)).toBe(true);
+    }
+  });
+});
+
+/**
+ * The comma-separated `role` convention Better Auth stores (S5).
+ *
+ * The API keeps its own cases against the same implementation: it re-exports these
+ * functions rather than holding a copy, and its tests are what prove that. The app reads
+ * the same column, so this is the one parser both callers share.
+ */
+describe("parseRoles", () => {
+  it("splits a single role", () => {
+    expect(parseRoles("admin")).toEqual(["admin"]);
+    expect(parseRoles("user")).toEqual(["user"]);
+  });
+
+  it("splits a list and trims each entry", () => {
+    expect(parseRoles("user,admin")).toEqual(["user", "admin"]);
+    expect(parseRoles("admin, user")).toEqual(["admin", "user"]);
+    expect(parseRoles(" admin ")).toEqual(["admin"]);
+    expect(parseRoles(" , ,")).toEqual([]);
+  });
+
+  it("has no roles to report without a value", () => {
+    expect(parseRoles("")).toEqual([]);
+    expect(parseRoles("   ")).toEqual([]);
+    expect(parseRoles(null)).toEqual([]);
+    expect(parseRoles(undefined)).toEqual([]);
+  });
+
+  it("trims every kind of surrounding whitespace and drops empty entries", () => {
+    expect(parseRoles("\tadmin\t")).toEqual(["admin"]);
+    expect(parseRoles(",admin,,")).toEqual(["admin"]);
+    expect(parseRoles("admin\n")).toEqual(["admin"]);
+    expect(hasRole(",admin,,", ADMIN_ROLE)).toBe(true);
+    expect(hasRole("user", "")).toBe(false);
+  });
+
+  it("does not correct what it is given", () => {
+    // Case and spelling are the caller's problem: guessing a second spelling would
+    // widen whatever gate wanted the role.
+    expect(parseRoles("Admin")).toEqual(["Admin"]);
+    expect(parseRoles("superuser")).toEqual(["superuser"]);
+  });
+});
+
+describe("hasRole", () => {
+  it("matches by membership, not equality", () => {
+    expect(hasRole("admin", ADMIN_ROLE)).toBe(true);
+    expect(hasRole("user,admin", ADMIN_ROLE)).toBe(true);
+    expect(hasRole(" admin ", ADMIN_ROLE)).toBe(true);
+    expect(hasRole("user", ADMIN_ROLE)).toBe(false);
+  });
+
+  it("holds nothing without a value", () => {
+    for (const value of ["", "   ", null, undefined, "Admin", "superuser"]) {
+      expect(hasRole(value, ADMIN_ROLE)).toBe(false);
     }
   });
 });

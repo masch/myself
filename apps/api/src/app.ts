@@ -13,7 +13,7 @@ import {
 } from "./middleware/repositories";
 import {
   createSessionRoleResolver,
-  requireRole,
+  requireCapability,
 } from "./middleware/require-role";
 import { ErrorCode } from "@myself/shared";
 import { handleApiError } from "./errors";
@@ -23,7 +23,6 @@ import { createSystemRouter } from "./routes/system";
 import { registerDocs } from "./docs";
 import { fail } from "./lib/response";
 import { defaultHook } from "./lib/validator";
-import { ADMIN_ROLE } from "@myself/shared";
 
 export function createApp(
   config: AppConfig,
@@ -116,10 +115,26 @@ export function createApp(
     // is registered per write method because Hono middleware matches paths, not
     // methods, and it runs before the route handler, so an unauthenticated bad body
     // is 401 instead of 400.
-    .on("POST", "/readings", requireRole(ADMIN_ROLE, resolveSessionRole))
-    .on("PUT", "/readings/:id", requireRole(ADMIN_ROLE, resolveSessionRole))
-    .on("DELETE", "/readings/:id", requireRole(ADMIN_ROLE, resolveSessionRole))
-    .on("POST", "/authors", requireRole(ADMIN_ROLE, resolveSessionRole))
+    .on(
+      "POST",
+      "/readings",
+      requireCapability("curateContent", resolveSessionRole),
+    )
+    .on(
+      "PUT",
+      "/readings/:id",
+      requireCapability("curateContent", resolveSessionRole),
+    )
+    .on(
+      "DELETE",
+      "/readings/:id",
+      requireCapability("curateContent", resolveSessionRole),
+    )
+    .on(
+      "POST",
+      "/authors",
+      requireCapability("curateContent", resolveSessionRole),
+    )
     .route("/authors", authorsRoute)
     .route("/readings", readingsRoute);
 

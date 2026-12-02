@@ -3,12 +3,14 @@ import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../types";
 import type { Auth } from "../auth";
 import { AppError, ForbiddenError, UnauthorizedError } from "../errors";
+import { can, type Capability } from "@myself/shared";
 
 /**
  * The role a session carries, as read from the session user (S5).
  *
  * `role` is nullable in the auth schema and is a comma-separated convention rather
- * than a single value, so it is carried here unparsed and decided by `hasRole`.
+ * than a single value, so it is carried here unparsed and decided by `can`, which reads
+ * the capability table against every role the value holds.
  */
 export interface SessionRole {
   role: string | null;
@@ -43,38 +45,11 @@ export function createSessionRoleResolver(auth: Auth): SessionRoleResolver {
 }
 
 /**
- * Splits the comma-separated `role` convention Better Auth stores (S5).
- *
- * `user.role` is nullable and, when it carries several roles, they are comma
- * separated. Every entry is trimmed, so `"admin, user"` (with the space the library
- * itself produces from an array) is the same as `"admin,user"`. An empty, blank or
- * missing value has no roles at all, which is what makes NULL non-admin.
- *
- * The comparison is case-sensitive on purpose: `"Admin"` is not a role this app
- * knows, and guessing otherwise would widen the gate.
+ * The role convention lives in `@myself/shared` because the app reads the same column:
+ * one parser, one behaviour, two callers. Re-exported here so this module keeps owning
+ * the middleware's vocabulary for the routes that import them from it.
  */
-export function parseRoles(role: string | null | undefined): string[] {
-  if (typeof role !== "string") {
-    return [];
-  }
-  return role
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
-/**
- * Whether a stored `role` value holds `required` (S5).
- *
- * Membership, not equality: a session with `"user,admin"` is an admin, and a NULL,
- * empty or whitespace-only role holds nothing.
- */
-export function hasRole(
-  role: string | null | undefined,
-  required: string,
-): boolean {
-  return parseRoles(role).includes(required);
-}
+export { hasRole, parseRoles } from "@myself/shared";
 
 /**
  * Answers one question: which role, if any, does this request's session carry?
@@ -105,13 +80,22 @@ async function resolveSessionRole(
 /**
  * Gate for the curated-content writes (S5, S6).
  *
- * 401 when there is no session and 403 when the session does not hold `required`.
+ * The file keeps its name because it also owns the session-role vocabulary
+ * (`SessionRole`, `SessionRoleResolver`, `resolveSessionRole`) that the gate is built on.
+ * 401 when there is no session and 403 when the session does not hold `capability`.
  * Both are thrown as the project's `AppError` subclasses so `handleApiError` renders
  * the usual `{ error, code }` envelope every `/v1` route uses. A resolver rejection is
  * a 500 in that same envelope (see `resolveSessionRole`).
+ *
+ * The gate names a capability, never a role: which roles hold it is decided by the table
+ * in `@myself/shared`, so a route cannot drift from the app's idea of who may write.
+ * `capability` is a closed union, so a misspelled gate is a compile error instead of a
+ * route that answers 403 to everybody and looks like a permissions bug. Whatever the
+ * *session* carries stays a plain `string` — the column may hold anything, and that is
+ * what `can` must judge.
  */
-export function requireRole(
-  required: string,
+export function requireCapability(
+  capability: Capability,
   resolveRole: SessionRoleResolver,
 ): MiddlewareHandler<AppEnv> {
   return createMiddleware<AppEnv>(async (c, next) => {
@@ -121,8 +105,8 @@ export function requireRole(
       throw new UnauthorizedError("Authentication required");
     }
 
-    if (!hasRole(session.role, required)) {
-      throw new ForbiddenError(`The "${required}" role is required`);
+    if (!can(session.role, capability)) {
+      throw new ForbiddenError(`The "${capability}" capability is required`);
     }
 
     await next();

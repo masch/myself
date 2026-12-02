@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { signInAsAdmin } from "./helpers/session";
 
 /**
- * Curated-content writes are admin-only since T3 (`requireRole("admin")`, S6), so every
+ * Curated-content writes need the `curateContent` capability since T3 (`requireCapability`, S6), so every
  * test here that writes drives the real sign-in form first. The credential comes from
  * `./helpers/session`, which reads the value `playwright.config.ts` normalized for this
  * run — the same one that seeds the admin identity the API serves.
