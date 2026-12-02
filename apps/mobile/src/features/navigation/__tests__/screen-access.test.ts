@@ -1,0 +1,183 @@
+import { describe, expect, it } from "bun:test";
+import {
+  ADMIN_ROLE,
+  ROLES,
+  SCREEN_ACCESS,
+  USER_ROLE,
+  type RoleMatrix,
+} from "@myself/shared";
+import {
+  decideScreenAccess,
+  screenHref,
+  screenNameFromFile,
+  screenNameFromSegments,
+} from "../screen-access";
+
+/**
+ * The guard of the authenticated tree (S1, T1).
+ *
+ * Access used to be asked once, by the tab bar, so a screen outside the tab group was
+ * readable by anybody the session gate let in. The decision now belongs to one pure helper
+ * that takes the current route, the role and the matrix — the matrix is a parameter, not an
+ * import, so a restriction can be exercised while every real row still allows everybody.
+ *
+ * The redirect target is the part worth pinning: a guard that sends a session to a screen
+ * the same guard refuses it is an infinite loop, so every denial here is followed through
+ * the matrix a second time.
+ */
+
+/** The route segments the router hands a screen: `(tabs)` is a group, not a URL part. */
+function segmentsFor(screen: string): string[] {
+  return screen.split("/");
+}
+
+/** One matrix that denies `settings` and `modal` to a plain user, everything else unchanged. */
+const RESTRICTED: RoleMatrix = {
+  ...SCREEN_ACCESS,
+  settings: { user: false, admin: true },
+  modal: { user: false, admin: true },
+};
+
+describe("screen names", () => {
+  it("reads the route name a screen file answers", () => {
+    // The extra `__tests__` and `_layout` files are excluded before this is called; what
+    // matters is that a group segment is not part of a route's name and that a nested route
+    // keeps its placeholder.
+    for (const [path, screen] of [
+      ["index.tsx", "index"],
+      ["(tabs)/readings.tsx", "readings"],
+      ["modal.tsx", "modal"],
+      ["barter-trade/[id].tsx", "barter-trade/[id]"],
+    ] as const) {
+      expect(`${path} -> ${screenNameFromFile(path)}`).toBe(
+        `${path} -> ${screen}`,
+      );
+    }
+  });
+
+  it("reads the screen name the current route answers", () => {
+    for (const [segments, screen] of [
+      [[], "index"],
+      [["(tabs)"], "index"],
+      [["(tabs)", "index"], "index"],
+      [["(tabs)", "settings"], "settings"],
+      [["modal"], "modal"],
+      [["barter-trade", "[id]"], "barter-trade/[id]"],
+    ] as const) {
+      expect(
+        `${JSON.stringify(segments)} -> ${screenNameFromSegments(segments)}`,
+      ).toBe(`${JSON.stringify(segments)} -> ${screen}`);
+    }
+  });
+});
+
+describe("decideScreenAccess — the authenticated tree's guard", () => {
+  it("keeps every screen for every catalogue role", () => {
+    // Today's matrix has no restriction: the mechanism must be silent until a row changes.
+    for (const role of ROLES) {
+      for (const screen of Object.keys(SCREEN_ACCESS)) {
+        const decision = decideScreenAccess(
+          SCREEN_ACCESS,
+          segmentsFor(screen),
+          role,
+        );
+        expect(`${role}/${screen}:${decision.kind}`).toBe(
+          `${role}/${screen}:stay`,
+        );
+      }
+    }
+  });
+
+  it("resolves a nested route to the row written with its placeholder", () => {
+    // The router hands the value, never `[id]`, so a row written as `barter-trade/[id]` is
+    // only reachable if the guard accepts the placeholder it was declared with.
+    const decision = decideScreenAccess(
+      SCREEN_ACCESS,
+      ["barter-trade", "trade-7"],
+      USER_ROLE,
+    );
+    expect(decision).toEqual({ kind: "stay", screen: "barter-trade/[id]" });
+  });
+
+  it("redirects a screen the session's role may not see", () => {
+    expect(
+      decideScreenAccess(RESTRICTED, ["(tabs)", "settings"], USER_ROLE),
+    ).toEqual({ kind: "redirect", screen: "index" });
+    // The same screen, the role the row allows: the matrix is the whole answer.
+    expect(
+      decideScreenAccess(RESTRICTED, ["(tabs)", "settings"], ADMIN_ROLE),
+    ).toEqual({ kind: "stay", screen: "settings" });
+  });
+
+  it("sends a route the matrix does not know to a screen it may see", () => {
+    // Fails closed, and lands somewhere usable rather than on a dead end.
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["not-a-route"], USER_ROLE),
+    ).toEqual({ kind: "redirect", screen: "index" });
+    // The anonymous routes are not rows, so a session that reaches one is moved away: they
+    // belong to the branch outside the gate, never to this tree.
+    expect(decideScreenAccess(SCREEN_ACCESS, ["sign-in"], USER_ROLE)).toEqual({
+      kind: "redirect",
+      screen: "index",
+    });
+  });
+
+  it("stays put when no screen allows the session at all", () => {
+    // A redirect needs a reachable target; without one the guard must not invent a route.
+    // The "no access" surface belongs to the tab bar, which renders it for this state.
+    const closed: RoleMatrix = { index: { user: false, admin: false } };
+    expect(decideScreenAccess(closed, [], USER_ROLE)).toEqual({
+      kind: "unreachable",
+    });
+    expect(decideScreenAccess(SCREEN_ACCESS, [], null)).toEqual({
+      kind: "unreachable",
+    });
+    expect(decideScreenAccess(SCREEN_ACCESS, [], "superuser")).toEqual({
+      kind: "unreachable",
+    });
+  });
+});
+
+describe("the guard cannot loop", () => {
+  it("redirects to a screen the same guard keeps", () => {
+    let denials = 0;
+
+    for (const screen of Object.keys(SCREEN_ACCESS)) {
+      const first = decideScreenAccess(
+        RESTRICTED,
+        segmentsFor(screen),
+        USER_ROLE,
+      );
+      if (first.kind === "stay") {
+        continue;
+      }
+
+      // A denial must always name somewhere to go, or the session stays on a screen it may
+      // not see with nothing explaining why.
+      expect(`${screen}:${first.kind}`).toBe(`${screen}:redirect`);
+      const target = first.kind === "redirect" ? first.screen : "";
+      denials += 1;
+
+      // The proof: the target's own route segments are decided again and kept. A target the
+      // matrix refused would be redirected from in turn, and the second redirect would point
+      // back here — the loop this test exists to rule out.
+      expect(`${screen} -> ${target}:${screenHref(target)}`).toBe(
+        `${screen} -> ${target}:${target === "index" ? "/" : `/${target}`}`,
+      );
+      expect(
+        decideScreenAccess(RESTRICTED, segmentsFor(target), USER_ROLE),
+      ).toEqual({ kind: "stay", screen: target });
+    }
+
+    // Both restricted rows must have been exercised, or the loop was never reached.
+    expect(denials).toBe(2);
+  });
+
+  it("keeps the target of an unknown route too", () => {
+    const decision = decideScreenAccess(RESTRICTED, ["not-a-route"], USER_ROLE);
+    const target = decision.kind === "redirect" ? decision.screen : "";
+    expect(
+      decideScreenAccess(RESTRICTED, segmentsFor(target), USER_ROLE),
+    ).toEqual({ kind: "stay", screen: target });
+  });
+});

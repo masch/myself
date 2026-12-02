@@ -16,6 +16,7 @@ import {
 } from "@/context/session-gate";
 import { SignOutIncompleteNotice } from "@/context/sign-out-notice";
 import { isBarterSimulationTab } from "@/features/barter/simulation-tab";
+import { ScreenAccessGuard } from "@/features/navigation/screen-guard";
 import { initDatabase } from "@/infrastructure/persistence/database";
 import { isDatabaseInUseError } from "@/infrastructure/persistence/database-open-error";
 import { queryClient } from "@/infrastructure/query/query-client";
@@ -212,6 +213,13 @@ function AppShell({ mode }: { mode: AppShellMode }) {
   return (
     <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
       <ToastProvider>
+        {/*
+          The one screen guard (S1, D3): a session on a route its role may not see is moved
+          to a screen it may. It is mounted beside the navigator rather than in place of it,
+          returns nothing, and only the authenticated tree gets it — a simulation tab has no
+          session to decide with, and the auth screens are the branch that creates one.
+        */}
+        {mode === "authenticated" ? <ScreenAccessGuard /> : null}
         <Stack
           screenOptions={{
             contentStyle: { backgroundColor: colors.transparent },

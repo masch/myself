@@ -1,15 +1,17 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
-import { ADMIN_ROLE, ROLES, TAB_ACCESS, USER_ROLE } from "@myself/shared";
+import { ADMIN_ROLE, ROLES, SCREEN_ACCESS, USER_ROLE } from "@myself/shared";
 import { TABS, visibleTabs } from "../tabs";
 
 /**
  * The tab bar and the permission matrix have to agree, and only the matrix decides.
  *
- * This file owns presentation, `TAB_ACCESS` owns visibility. The assertions here are the
- * seam between them: a tab without a row, a row without a tab, or a row without a route
- * file each break something at runtime, and none of them is caught by the type alone.
+ * This file owns presentation, `SCREEN_ACCESS` owns visibility — for every screen, of which
+ * the tab bar renders five. The assertions here are the seam between them: a tab without a
+ * row, or a row without a route file, each break something at runtime, and neither is caught
+ * by the type alone. That the matrix covers the rest of the route tree is asserted where the
+ * tree is (`src/app/__tests__/route-tree.test.ts`).
  */
 describe("tab catalogue", () => {
   it("keeps one entry per tab name", () => {
@@ -17,11 +19,13 @@ describe("tab catalogue", () => {
     expect(names).toEqual([...new Set(names)]);
   });
 
-  it("names exactly the rows the permission matrix holds", () => {
-    // Both directions: a tab with no row cannot compile, so this catches the other side
-    // — a row added to `TAB_ACCESS` that no tab renders.
-    const names: string[] = TABS.map((tab) => tab.name).sort();
-    expect(names).toEqual(Object.keys(TAB_ACCESS).sort());
+  it("names a row the permission matrix holds", () => {
+    // A tab with no row cannot compile; this states the same fact where it can be read.
+    for (const tab of TABS) {
+      expect(`${tab.name}:${Object.hasOwn(SCREEN_ACCESS, tab.name)}`).toBe(
+        `${tab.name}:true`,
+      );
+    }
   });
 
   it("matches the routes that exist in the tabs group", () => {
@@ -45,7 +49,7 @@ describe("tab catalogue", () => {
 describe("visibleTabs", () => {
   it("lists every tab the matrix allows, in catalogue order", () => {
     for (const role of ROLES) {
-      const expected = TABS.filter((tab) => TAB_ACCESS[tab.name][role]).map(
+      const expected = TABS.filter((tab) => SCREEN_ACCESS[tab.name][role]).map(
         (tab) => tab.name,
       );
       expect(`${role}:${visibleTabs(role).map((tab) => tab.name)}`).toBe(

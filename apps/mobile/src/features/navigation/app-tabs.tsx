@@ -1,4 +1,4 @@
-import { canSeeTab } from "@myself/shared";
+import { canSeeScreen } from "@myself/shared";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSession } from "@/context/session-context";
 import { typography } from "@/theme";
@@ -10,7 +10,7 @@ import { TABS, visibleTabs } from "./tabs";
  *
  * Both layouts (`_layout.tsx` and `_layout.web.tsx`) render this, so a tab is declared in
  * one place. Which roles may see it is not decided here: it is the tab's row in
- * `TAB_ACCESS`, so the renderer only asks and applies the answer. Visibility is expressed
+ * `SCREEN_ACCESS`, so the renderer only asks and applies the answer. Visibility is expressed
  * as `hidden` rather than by dropping the trigger: the trigger set must stay static, and a
  * hidden tab is one nobody can reach, including through a link.
  *
@@ -39,7 +39,7 @@ export function AppTabs() {
         <NativeTabs.Trigger
           key={tab.name}
           name={tab.name}
-          hidden={!canSeeTab(role, tab.name)}
+          hidden={!canSeeScreen(role, tab.name)}
         >
           <NativeTabs.Trigger.Icon {...tab.icon} />
           <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>

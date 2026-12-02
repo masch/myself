@@ -1,9 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
+  ANONYMOUS_ROUTES,
   CAPABILITIES,
   can,
-  canSeeTab,
-  TAB_ACCESS,
+  canSeeScreen,
+  SCREEN_ACCESS,
   type RoleMatrix,
 } from "../permissions";
 import { ADMIN_ROLE, ROLES, USER_ROLE } from "../roles";
@@ -11,13 +12,14 @@ import { ADMIN_ROLE, ROLES, USER_ROLE } from "../roles";
 /**
  * One module, two matrices, one resolution rule.
  *
- * `CAPABILITIES` answers "what may this role do"; `TAB_ACCESS` answers "what may this
- * role see". Both are explicit per role, and neither answer can be given anywhere else:
- * the navigation layer holds presentation only, and it names a tab that must exist here.
+ * `CAPABILITIES` answers "what may this role do"; `SCREEN_ACCESS` answers what may this
+ * role see, for every screen of the authenticated tree and not only for the tabs. Both are
+ * explicit per role, and neither answer can be given anywhere else: the navigation layer
+ * holds presentation only, and it names a screen that must exist here.
  */
 const MATRICES: [string, RoleMatrix][] = [
   ["CAPABILITIES", CAPABILITIES],
-  ["TAB_ACCESS", TAB_ACCESS],
+  ["SCREEN_ACCESS", SCREEN_ACCESS],
 ];
 
 describe("matrices", () => {
@@ -39,12 +41,13 @@ describe("matrices", () => {
     });
   }
 
-  it("gives every catalogue role at least one visible tab", () => {
+  it("gives every catalogue role at least one visible screen", () => {
     // A role that can see nothing is a broken assignment, not a policy: it would land on
-    // the "no access" notice with no way out. Capabilities are deliberately not asserted
-    // here — a role holding no capability at all is a legitimate state.
+    // the "no access" notice with no way out, and the route guard would have nowhere to
+    // redirect it. Capabilities are deliberately not asserted here — a role holding no
+    // capability at all is a legitimate state.
     for (const role of ROLES) {
-      const seesSomething = Object.entries(TAB_ACCESS).some(
+      const seesSomething = Object.entries(SCREEN_ACCESS).some(
         ([, byRole]) => byRole[role] === true,
       );
       expect(`${role} -> ${seesSomething}`).toBe(`${role} -> true`);
@@ -73,21 +76,53 @@ describe("can — actions", () => {
   });
 });
 
-describe("canSeeTab — navigation", () => {
+describe("canSeeScreen — navigation", () => {
   it("answers from the same matrix shape as an action", () => {
-    for (const tab of Object.keys(TAB_ACCESS) as (keyof typeof TAB_ACCESS)[]) {
-      expect(`${tab} user -> ${canSeeTab(USER_ROLE, tab)}`).toBe(
-        `${tab} user -> ${TAB_ACCESS[tab][USER_ROLE]}`,
+    for (const screen of Object.keys(
+      SCREEN_ACCESS,
+    ) as (keyof typeof SCREEN_ACCESS)[]) {
+      expect(`${screen} user -> ${canSeeScreen(USER_ROLE, screen)}`).toBe(
+        `${screen} user -> ${SCREEN_ACCESS[screen][USER_ROLE]}`,
       );
-      expect(`${tab} admin -> ${canSeeTab(ADMIN_ROLE, tab)}`).toBe(
-        `${tab} admin -> ${TAB_ACCESS[tab][ADMIN_ROLE]}`,
+      expect(`${screen} admin -> ${canSeeScreen(ADMIN_ROLE, screen)}`).toBe(
+        `${screen} admin -> ${SCREEN_ACCESS[screen][ADMIN_ROLE]}`,
       );
     }
   });
 
   it("reads the roles a session holds, not the whole string", () => {
-    expect(canSeeTab("user,admin", "settings")).toBe(true);
-    expect(canSeeTab(" admin ", "settings")).toBe(true);
+    expect(canSeeScreen("user,admin", "settings")).toBe(true);
+    expect(canSeeScreen(" admin ", "settings")).toBe(true);
+  });
+
+  it("covers the screens outside the tab group, not only the tabs", () => {
+    // The matrix used to answer for five tab routes; a screen reached from anywhere else
+    // had no row at all, so nothing could restrict it.
+    for (const screen of [
+      "barter",
+      "barter-inbox",
+      "barter-trade/[id]",
+      "dev-showcase",
+      "modal",
+      "reading-modal",
+    ] as const) {
+      expect(`${screen}:${canSeeScreen(USER_ROLE, screen)}`).toBe(
+        `${screen}:${SCREEN_ACCESS[screen][USER_ROLE]}`,
+      );
+    }
+  });
+
+  it("leaves the routes outside the session gate to their own list", () => {
+    // They are not screens of the authenticated tree: a person following an emailed link
+    // has no session yet, so a row here would describe a session that cannot exist.
+    for (const route of ANONYMOUS_ROUTES) {
+      expect(`${route}:${Object.hasOwn(SCREEN_ACCESS, route)}`).toBe(
+        `${route}:false`,
+      );
+      expect(`${route}:${canSeeScreen(USER_ROLE, route as never)}`).toBe(
+        `${route}:false`,
+      );
+    }
   });
 });
 
@@ -104,11 +139,11 @@ describe("the rule both matrices share", () => {
       "administrator",
       "superadmin",
     ]) {
-      for (const tab of Object.keys(
-        TAB_ACCESS,
-      ) as (keyof typeof TAB_ACCESS)[]) {
-        expect(`${String(role)}/${tab}:${canSeeTab(role, tab)}`).toBe(
-          `${String(role)}/${tab}:false`,
+      for (const screen of Object.keys(
+        SCREEN_ACCESS,
+      ) as (keyof typeof SCREEN_ACCESS)[]) {
+        expect(`${String(role)}/${screen}:${canSeeScreen(role, screen)}`).toBe(
+          `${String(role)}/${screen}:false`,
         );
       }
       expect(can(role, "curateContent")).toBe(false);
@@ -117,7 +152,7 @@ describe("the rule both matrices share", () => {
 
   it("fails closed for a key the matrix does not hold", () => {
     // The typed surface cannot produce these; a value read from data still can.
-    expect(canSeeTab("admin", "notATab" as never)).toBe(false);
+    expect(canSeeScreen("admin", "notAScreen" as never)).toBe(false);
     expect(can("admin", "notACapability" as never)).toBe(false);
   });
 });

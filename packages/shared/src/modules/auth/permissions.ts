@@ -3,14 +3,15 @@ import { isRole, parseRoles, type Role } from "./roles";
 /**
  * One permission module: two matrices, one resolution rule, one place to change.
  *
- * `CAPABILITIES` answers what a role may **do**; `TAB_ACCESS` answers what a role may
- * **see**. Both are written as an explicit matrix where every row decides every catalogue
- * role, because a permission answered by omission is a permission nobody decided.
+ * `CAPABILITIES` answers what a role may **do**; `SCREEN_ACCESS` answers what a role may
+ * **see**, for every screen of the authenticated tree and not only for the tabs. Both are
+ * written as an explicit matrix where every row decides every catalogue role, because a
+ * permission answered by omission is a permission nobody decided.
  *
  * Nothing outside this module may answer either question. The navigation layer names a
- * tab and renders it; it cannot declare who may see that tab, and it cannot name a tab
- * that has no row here (the row keys are the app's route names, and mapping them to a
- * typed name is what makes a missing row a compile error).
+ * screen and renders it; it cannot declare who may see that screen, and it cannot name a
+ * screen that has no row here (the row keys are the app's route names, and mapping them to
+ * a typed name is what makes a missing row a compile error).
  *
  * This is policy, never enforcement on the client: the API answer decides. The app reads
  * the same matrices so it does not offer an action the server would refuse, or a screen
@@ -67,34 +68,67 @@ export function can(
 }
 
 /**
- * Which roles may see each tab, keyed by the route file's name.
+ * Which roles may see each screen, keyed by the route file's path inside
+ * `apps/mobile/src/app` — without the `.tsx` extension and without a group segment, using
+ * `/` for nesting.
  *
- * The keys are the file names inside `apps/mobile/src/app/(tabs)`, because that is the
- * only name a route has: `TabSpec.name` is typed as {@link TabName}, so a tab whose route
- * has no row here does not compile, and a row with no route file fails the mobile test
- * that compares this matrix against the directory.
+ * The row set is the whole authenticated tree, not the five tabs: a screen outside the tab
+ * group is reached as easily as a tab (from the home screen, a deep link or a push), and a
+ * matrix that only answers for the tab bar leaves every other screen to whoever renders it.
+ * Group segments do not appear in a URL (`(tabs)`) and therefore not in a name either, so
+ * the tab rows are plain file names and `TabSpec.name` is typed as {@link ScreenName}: a tab
+ * whose route has no row here does not compile, and a row with no route file fails the mobile
+ * test that walks `src/app` and compares the two directions.
  *
  * A row is mandatory even when it allows everybody: `{ user: true, admin: true }` is a
  * decision, and the difference between "everyone may see this" and "nobody decided" is
  * exactly what this shape exists to keep visible.
  *
- * The cost is that this package now knows five route names of the app. That is the price
- * of the requirement that visibility cannot be declared anywhere else.
+ * The cost is that this package knows the route names of the app. That is the price of the
+ * requirement that visibility cannot be declared anywhere else.
  */
-export const TAB_ACCESS = {
+export const SCREEN_ACCESS = {
+  // The tab group, in the order the tab bar renders it.
   index: { user: true, admin: true },
   meditation: { user: true, admin: true },
   readings: { user: true, admin: true },
   reflections: { user: true, admin: true },
   settings: { user: true, admin: true },
+  // Screens pushed on top of the tab bar.
+  barter: { user: true, admin: true },
+  "barter-inbox": { user: true, admin: true },
+  "barter-trade/[id]": { user: true, admin: true },
+  "dev-showcase": { user: true, admin: true },
+  modal: { user: true, admin: true },
+  "reading-modal": { user: true, admin: true },
 } as const satisfies RoleMatrix;
 
-export type TabName = keyof typeof TAB_ACCESS;
+export type ScreenName = keyof typeof SCREEN_ACCESS;
 
-/** Whether a stored `role` value may see `tab`. */
-export function canSeeTab(
+/** Whether a stored `role` value may see `screen`. */
+export function canSeeScreen(
   role: string | null | undefined,
-  tab: TabName,
+  screen: ScreenName,
 ): boolean {
-  return allows(TAB_ACCESS, role, tab);
+  return allows(SCREEN_ACCESS, role, screen);
 }
+
+/**
+ * The routes registered **outside** the session gate, by the route file's name.
+ *
+ * They are not screens this matrix decides, because the session that would ask has no
+ * session yet: `sign-in` and `sign-up` are how one is obtained, and `forgot-password`,
+ * `reset-password` and `verify-email` are landings for a link mailed to someone who cannot
+ * sign in — registering those inside the gate locks out the person following them.
+ *
+ * The list is explicit rather than an omission, so the structural test can assert that the
+ * route tree is exactly {@link SCREEN_ACCESS} plus this list: a new screen cannot fall into
+ * the anonymous gap unnoticed, and a route can never be both (the mobile test pins that).
+ */
+export const ANONYMOUS_ROUTES = [
+  "forgot-password",
+  "reset-password",
+  "sign-in",
+  "sign-up",
+  "verify-email",
+] as const;
