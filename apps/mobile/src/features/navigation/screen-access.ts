@@ -121,7 +121,9 @@ function fallbackScreen(
   role: string | null | undefined,
 ): string | null {
   for (const row of Object.keys(matrix)) {
-    if (DYNAMIC_SEGMENT.test(row)) {
+    // The *last* segment decides: `barter-trade/[id]` is dynamic even though the row is
+    // not a bare `[id]`, and a screen that needs a parameter cannot be entered without one.
+    if (DYNAMIC_SEGMENT.test(row.split("/").at(-1) ?? "")) {
       continue;
     }
     if (allows(matrix, role, row)) {

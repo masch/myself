@@ -1313,7 +1313,7 @@ const styles = StyleSheet.create({
  * The reflections view of the practice tab (T4).
  *
  * It used to be `(tabs)/reflections.tsx`, a route that wrapped itself in
- * `RequiresLocalDatabase`, declared its own header title and painted the tab's screen
+ * declared its own header title and painted the tab's screen
  * container. All three belong to the host now — `PracticeScreen` renders the guard above
  * both views and owns the safe area, and the two URLs that open this view
  * (`/reflections`, and the tab that preselects it) each say what the header is — so the

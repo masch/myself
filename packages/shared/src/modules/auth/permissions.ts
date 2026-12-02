@@ -105,8 +105,10 @@ export const SCREEN_ACCESS = {
   readings: { user: true, admin: true, producer: true },
   settings: { user: true, admin: true, producer: true },
   // Screens pushed on top of the tab bar.
-  "barter-inbox": { user: true, admin: true, producer: true },
-  "barter-trade/[id]": { user: true, admin: true, producer: true },
+  // The gondola denies the ordinary role, so the screens the gondola opens deny it too: a
+  // row per screen that contradicted the row above it would be a permission decided twice.
+  "barter-inbox": { user: false, admin: true, producer: true },
+  "barter-trade/[id]": { user: false, admin: true, producer: true },
   "dev-showcase": { user: true, admin: true, producer: true },
   // The two views of the practice tab, kept as their own rows because their URLs still
   // exist: `/meditation` and `/reflections` are deep links, and each one opens the shared
@@ -148,14 +150,14 @@ export function canSeeScreen(
  * them: asking the matrix would find no row and bounce a reset form that never appears or
  * an address that never verifies.
  */
-export const LINK_ROUTES = [
-  "forgot-password",
-  "reset-password",
-  "verify-email",
-] as const;
+export const LINK_ROUTES = ["reset-password", "verify-email"] as const;
 
 /** The routes that belong to a visitor with no session; a signed-in one is sent home. */
-export const SESSION_FREE_ROUTES = ["sign-in", "sign-up"] as const;
+export const SESSION_FREE_ROUTES = [
+  "forgot-password",
+  "sign-in",
+  "sign-up",
+] as const;
 
 export const ANONYMOUS_ROUTES = [
   ...SESSION_FREE_ROUTES,

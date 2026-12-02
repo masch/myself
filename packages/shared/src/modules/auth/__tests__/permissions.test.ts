@@ -141,6 +141,16 @@ describe("canSeeScreen — navigation", () => {
     expect(canSeeScreen(USER_ROLE, "barter")).toBe(false);
     expect(canSeeScreen(ADMIN_ROLE, "barter")).toBe(true);
     expect(canSeeScreen(PRODUCER_ROLE, "barter")).toBe(true);
+    // The screens the gondola opens answer the same way, or the restriction is a front door
+    // with the back door open.
+    for (const screen of ["barter-inbox", "barter-trade/[id]"] as const) {
+      expect(`${screen}/user:${canSeeScreen(USER_ROLE, screen)}`).toBe(
+        `${screen}/user:false`,
+      );
+      expect(`${screen}/producer:${canSeeScreen(PRODUCER_ROLE, screen)}`).toBe(
+        `${screen}/producer:true`,
+      );
+    }
     // A value carrying several roles is judged per role, so a producer that is also an
     // ordinary user still trades.
     expect(canSeeScreen(`${USER_ROLE},${PRODUCER_ROLE}`, "barter")).toBe(true);

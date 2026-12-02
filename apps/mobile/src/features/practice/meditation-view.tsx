@@ -1038,7 +1038,7 @@ const styles = StyleSheet.create({
  * The meditation view of the practice tab (T4).
  *
  * It used to be `(tabs)/meditation.tsx`, a route that wrapped itself in
- * `RequiresLocalDatabase` and named itself with `MeditationRoute`. The guard moved out and
+ * its own route file and named itself with `MeditationRoute`. That wrapper moved out and
  * up (`PracticeScreen` renders it above both views), so this file is the screen and nothing
  * else — its body is unchanged.
  */

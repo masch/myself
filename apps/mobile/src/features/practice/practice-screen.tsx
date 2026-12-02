@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { StyleSheet } from "react-native";
 import { ScreenContainer, SegmentedControl } from "@/components";
-import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 import { layout } from "@/theme";
 import { MeditationView } from "./meditation-view";
 import { ReflectionsView } from "./reflections-view";
@@ -26,7 +25,7 @@ import { ReflectionsView } from "./reflections-view";
  * safe area, the segmented control and the database guard, and each view is a component
  * that fills what is left. Before this they were routes (`(tabs)/meditation.tsx`,
  * `(tabs)/reflections.tsx`), each painting its own container and header and wrapping itself
- * in `RequiresLocalDatabase`; those three responsibilities moved up, their bodies did not
+ * of their own route files; those responsibilities moved up, their bodies did not
  * move at all.
  */
 export type PracticeView = "meditation" | "reflections";
@@ -51,21 +50,15 @@ export function PracticeScreen({
   const [view, setView] = useState<PracticeView>(initialView);
 
   return (
-    // Above both views, because both read the local database and a barter simulation tab
-    // renders this tree without the SQLite providers. What this guard costs is that the
-    // tab is blank in a simulation tab, which is the same answer every other database-backed
-    // screen gives there (`SimulationTabNotice`).
-    <RequiresLocalDatabase>
-      <ScreenContainer.Tab>
-        <SegmentedControl
-          values={PRACTICE_VIEWS}
-          selectedValue={view}
-          onValueChange={setView}
-          style={styles.views}
-        />
-        {view === "meditation" ? <MeditationView /> : <ReflectionsView />}
-      </ScreenContainer.Tab>
-    </RequiresLocalDatabase>
+    <ScreenContainer.Tab>
+      <SegmentedControl
+        values={PRACTICE_VIEWS}
+        selectedValue={view}
+        onValueChange={setView}
+        style={styles.views}
+      />
+      {view === "meditation" ? <MeditationView /> : <ReflectionsView />}
+    </ScreenContainer.Tab>
   );
 }
 

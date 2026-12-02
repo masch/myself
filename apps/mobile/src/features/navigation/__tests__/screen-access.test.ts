@@ -116,9 +116,25 @@ describe("decideScreenAccess — the authenticated tree's guard", () => {
     const decision = decideScreenAccess(
       SCREEN_ACCESS,
       ["barter-trade", "trade-7"],
-      USER_ROLE,
+      ADMIN_ROLE,
     );
     expect(decision).toEqual({ kind: "stay", screen: "barter-trade/[id]" });
+  });
+
+  it("denies the ordinary role the trade screens the gondola denies it", () => {
+    // The gondola is closed to `user`; the screens it opens must be closed too, or the row
+    // above becomes a promise the verdict below breaks.
+    for (const segments of [["barter-inbox"], ["barter-trade", "trade-7"]]) {
+      const decision = decideScreenAccess(SCREEN_ACCESS, segments, USER_ROLE);
+      expect(`${segments.join("/")}:${JSON.stringify(decision)}`).toBe(
+        `${segments.join("/")}:${JSON.stringify({ kind: "redirect", screen: "index" })}`,
+      );
+      for (const role of [ADMIN_ROLE, PRODUCER_ROLE]) {
+        expect(decideScreenAccess(SCREEN_ACCESS, segments, role).kind).toBe(
+          "stay",
+        );
+      }
+    }
   });
 
   it("redirects a screen the session's role may not see", () => {
@@ -236,7 +252,7 @@ describe("the guard and the routes a link opens", () => {
   it("still sends a session away from the visitor-only screens", () => {
     // The other half of D2: `sign-in` and `sign-up` belong to the branch with no session,
     // so a session that reaches them is better off home.
-    for (const route of ["sign-in", "sign-up"]) {
+    for (const route of ["forgot-password", "sign-in", "sign-up"]) {
       expect(decideScreenAccess(SCREEN_ACCESS, [route], USER_ROLE)).toEqual({
         kind: "redirect",
         screen: "index",
