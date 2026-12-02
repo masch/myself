@@ -25,6 +25,11 @@ export interface TestDatabaseOptions {
    * here; without it the seed skips the admin and warns.
    */
   adminPassword?: string;
+  /**
+   * Password for the seeded producer identity (S3, R1-001), on the same terms: an absent
+   * value makes the seed skip the producer and warn.
+   */
+  producerPassword?: string;
 }
 
 /**
@@ -46,7 +51,10 @@ export async function createTestDatabase(
   await migrate(db, { migrationsFolder });
 
   if (options.seed) {
-    await seedDatabase(db, { adminPassword: options.adminPassword });
+    await seedDatabase(db, {
+      adminPassword: options.adminPassword,
+      producerPassword: options.producerPassword,
+    });
   }
 
   return db;

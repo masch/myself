@@ -5,6 +5,7 @@ import {
   hasRole,
   isRole,
   parseRoles,
+  PRODUCER_ROLE,
   ROLES,
   USER_ROLE,
 } from "../roles";
@@ -16,12 +17,34 @@ describe("role catalogue (S5)", () => {
     expect([...ROLES]).toEqual([...new Set(ROLES)]);
     expect(ROLES).toContain("admin");
     expect(ROLES).toContain("user");
+    expect(ROLES).toContain("producer");
   });
 
   it("keeps the named roles inside the catalogue", () => {
     expect(ROLES).toContain(ADMIN_ROLE);
     expect(ROLES).toContain(USER_ROLE);
     expect(ROLES).toContain(DEFAULT_ROLE);
+    expect(ROLES).toContain(PRODUCER_ROLE);
+  });
+
+  it("is exactly the three roles the app assigns (S3)", () => {
+    // The catalogue is the whole vocabulary (assignment happens only in the seed), so
+    // the order and the membership are both part of the decision, not an implementation
+    // detail: a role added here and nowhere else would be a typo the gate never sees.
+    expect([...ROLES]).toEqual(["user", "admin", "producer"]);
+  });
+
+  it("names the producer role without widening the other two (S3)", () => {
+    expect(PRODUCER_ROLE).toBe("producer");
+    expect(isRole(PRODUCER_ROLE)).toBe(true);
+    // The producer trades; it does not curate content (D4). Two names for one role would
+    // make a producer an admin by accident, which is the whole point of a third role.
+    expect(PRODUCER_ROLE).not.toBe(ADMIN_ROLE);
+    expect(PRODUCER_ROLE).not.toBe(USER_ROLE);
+    expect(ADMIN_ROLE).toBe("admin");
+    expect(DEFAULT_ROLE).toBe(USER_ROLE);
+    // A sign-up still writes the ordinary role, never the producer one.
+    expect(DEFAULT_ROLE).not.toBe(PRODUCER_ROLE);
   });
 
   it("names the ordinary role and uses it as the sign-up default", () => {
@@ -45,6 +68,15 @@ describe("role catalogue (S5)", () => {
       "admin, user",
       "",
       "owner",
+      // The producer role is a catalogue member, and its spelling matters as much as
+      // every other one: "Producer" parses to a role nobody holds.
+      "Producer",
+      "PRODUCER",
+      "producer ",
+      " producer",
+      "producer,admin",
+      "producer, admin",
+      "produser",
     ]) {
       expect(isRole(value)).toBe(false);
     }

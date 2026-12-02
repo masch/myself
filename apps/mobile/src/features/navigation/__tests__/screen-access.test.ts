@@ -34,8 +34,8 @@ function segmentsFor(screen: string): string[] {
 /** One matrix that denies `settings` and `modal` to a plain user, everything else unchanged. */
 const RESTRICTED: RoleMatrix = {
   ...SCREEN_ACCESS,
-  settings: { user: false, admin: true },
-  modal: { user: false, admin: true },
+  settings: { user: false, admin: true, producer: true },
+  modal: { user: false, admin: true, producer: true },
 };
 
 describe("screen names", () => {
@@ -125,7 +125,9 @@ describe("decideScreenAccess — the authenticated tree's guard", () => {
   it("stays put when no screen allows the session at all", () => {
     // A redirect needs a reachable target; without one the guard must not invent a route.
     // The "no access" surface belongs to the tab bar, which renders it for this state.
-    const closed: RoleMatrix = { index: { user: false, admin: false } };
+    const closed: RoleMatrix = {
+      index: { user: false, admin: false, producer: false },
+    };
     expect(decideScreenAccess(closed, [], USER_ROLE)).toEqual({
       kind: "unreachable",
     });

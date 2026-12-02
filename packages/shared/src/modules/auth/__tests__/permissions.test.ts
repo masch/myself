@@ -6,8 +6,9 @@ import {
   canSeeScreen,
   SCREEN_ACCESS,
   type RoleMatrix,
+  type ScreenName,
 } from "../permissions";
-import { ADMIN_ROLE, ROLES, USER_ROLE } from "../roles";
+import { ADMIN_ROLE, PRODUCER_ROLE, ROLES, USER_ROLE } from "../roles";
 
 /**
  * One module, two matrices, one resolution rule.
@@ -53,12 +54,33 @@ describe("matrices", () => {
       expect(`${role} -> ${seesSomething}`).toBe(`${role} -> true`);
     }
   });
+
+  it("lets the producer see every screen in this slice", () => {
+    // S3 adds the role; it restricts nothing by itself. Barter is the one screen a later
+    // step narrows, so every row is `producer: true` today and a row that quietly closed
+    // a screen to the new role would be a restriction nobody asked for.
+    for (const screen of Object.keys(SCREEN_ACCESS) as ScreenName[]) {
+      expect(`${screen}:${canSeeScreen(PRODUCER_ROLE, screen)}`).toBe(
+        `${screen}:true`,
+      );
+    }
+  });
 });
 
 describe("can — actions", () => {
   it("answers from the matrix, not from the role's name", () => {
     expect(can(USER_ROLE, "curateContent")).toBe(false);
     expect(can(ADMIN_ROLE, "curateContent")).toBe(true);
+  });
+
+  it("does not let a producer write curated content (D4)", () => {
+    // A producer trades; curating content stays admin-only. Asking for the capability
+    // rather than the role is what lets this answer a second role without a new gate.
+    expect(can(PRODUCER_ROLE, "curateContent")).toBe(false);
+    expect(CAPABILITIES.curateContent[PRODUCER_ROLE]).toBe(false);
+    // Holding the producer role alongside another one still answers per role.
+    expect(can("user,producer", "curateContent")).toBe(false);
+    expect(can("producer,admin", "curateContent")).toBe(true);
   });
 
   it("reads the roles a session holds, not the whole string", () => {

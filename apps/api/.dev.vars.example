@@ -74,6 +74,17 @@ CORS_ALLOWED_ORIGINS="http://localhost:8081,http://localhost:8082"
 # `wrangler secret put ADMIN_USER_PASSWORD` where the Worker needs it.
 ADMIN_USER_PASSWORD="replace-with-a-strong-admin-password"
 
+# Password of the single producer identity the seed creates (S3). Same rules as the
+# admin credential above: the seed runs only when `ENVIRONMENT` is not "production", it
+# skips the producer identity whenever this is unset or blank, and it prints one warning
+# that names this variable. There is no default — the repository deliberately carries no
+# producer credential, so a checkout that seeds without PRODUCER_USER_PASSWORD has no
+# producer and the barter surface stays unowned until the seed is re-run with it. The
+# producer is not an admin: it cannot write curated content. Generate a strong, unique
+# value per environment and set it with
+# `wrangler secret put PRODUCER_USER_PASSWORD` where the Worker needs it.
+PRODUCER_USER_PASSWORD="replace-with-a-strong-producer-password"
+
 # Email sender (S16, #171). Two vendors are implemented and which one a deployed
 # environment uses is configuration, not code:
 #

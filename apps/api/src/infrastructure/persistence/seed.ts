@@ -13,6 +13,10 @@ import {
   DEMO_USER_NAME,
   meditationReadings,
   meditationReadingTranslations,
+  PRODUCER_ROLE,
+  PRODUCER_USER_EMAIL,
+  PRODUCER_USER_ID,
+  PRODUCER_USER_NAME,
   readingLogs,
   type Role,
   SEED_AUTHORS,
@@ -50,6 +54,18 @@ export const ADMIN_SEED_SKIPPED_WARNING =
   "Curated-content writes require the admin role, so set ADMIN_USER_PASSWORD " +
   "(for example in apps/api/.dev.vars) and run the seed again.";
 
+/**
+ * Exact warning the seed prints when no producer credential is configured (R1-001).
+ *
+ * The producer credential is deployment configuration too, and for the same reason: a
+ * committed one would publish a trading account in every deploy that runs the seed. The
+ * seed therefore refuses to invent one and says which variable to set.
+ */
+export const PRODUCER_SEED_SKIPPED_WARNING =
+  "[seed] Skipping the producer identity: PRODUCER_USER_PASSWORD is not set. " +
+  "The barter surface requires the producer role, so set PRODUCER_USER_PASSWORD " +
+  "(for example in apps/api/.dev.vars) and run the seed again.";
+
 function isDemoSeedAllowed(): boolean {
   if (typeof process === "undefined" || !process.env) {
     return false;
@@ -64,10 +80,19 @@ interface SeedIdentity {
   role: Role;
 }
 
-/** Options for `seedDatabase`; the admin credential has no default on purpose. */
+/**
+ * Options for `seedDatabase`; neither privileged credential has a default on purpose.
+ *
+ * Both arrive from deployment configuration through `AppConfig` (R1-001): the seed never
+ * reads an environment variable and never carries a value of its own.
+ */
 export interface SeedOptions {
   /** Password for the seeded admin identity (S20). Absent means "seed no admin". */
   adminPassword?: string;
+  /**
+   * Password for the seeded producer identity (S3). Absent means "seed no producer".
+   */
+  producerPassword?: string;
 }
 
 /**
@@ -133,14 +158,27 @@ const ADMIN_IDENTITY: SeedIdentity = {
   role: ADMIN_ROLE,
 };
 
+/**
+ * The single producer identity (S3). Its credential is deployment configuration, like
+ * the admin's (R1-001); unlike the admin it must never curate content (D4), which the
+ * capability matrix decides and this seed does not repeat.
+ */
+const PRODUCER_IDENTITY: SeedIdentity = {
+  id: PRODUCER_USER_ID,
+  name: PRODUCER_USER_NAME,
+  email: PRODUCER_USER_EMAIL,
+  role: PRODUCER_ROLE,
+};
+
 export async function seedDatabase(
   db: DbClient,
   options: SeedOptions = {},
 ): Promise<void> {
-  // 0. Seeded identities (dev/staging only): the shared demo identity (D4) and the
-  //    single admin the curated-content writes need (S20). The admin only exists when
-  //    the environment supplies its credential; there is no fallback, because a
-  //    committed one would be a published admin password in every seeded deploy.
+  // 0. Seeded identities (dev/staging only): the shared demo identity (D4), the
+  //    single admin the curated-content writes need (S20) and the single producer the
+  //    trading surface needs (S3). The two privileged ones only exist when the
+  //    environment supplies their credential; there is no fallback, because a committed
+  //    one would be a published password in every seeded deploy (R1-001).
   if (isDemoSeedAllowed()) {
     await seedIdentity(db, DEMO_IDENTITY, DEMO_USER_PASSWORD);
 
@@ -149,6 +187,13 @@ export async function seedDatabase(
       await seedIdentity(db, ADMIN_IDENTITY, adminPassword);
     } else {
       console.warn(ADMIN_SEED_SKIPPED_WARNING);
+    }
+
+    const producerPassword = options.producerPassword?.trim();
+    if (producerPassword) {
+      await seedIdentity(db, PRODUCER_IDENTITY, producerPassword);
+    } else {
+      console.warn(PRODUCER_SEED_SKIPPED_WARNING);
     }
   }
 
@@ -215,7 +260,10 @@ export async function seedFromConfig(config: AppConfig): Promise<void> {
     );
     await migrate(db, { migrationsFolder });
   }
-  await seedDatabase(db, { adminPassword: config.adminUserPassword });
+  await seedDatabase(db, {
+    adminPassword: config.adminUserPassword,
+    producerPassword: config.producerUserPassword,
+  });
 }
 
 if (import.meta.main) {

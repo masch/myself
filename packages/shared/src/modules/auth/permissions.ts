@@ -54,7 +54,7 @@ export function allows(
  */
 export const CAPABILITIES = {
   /** Writing curated content: creating, editing and deleting readings and authors (S6). */
-  curateContent: { user: false, admin: true },
+  curateContent: { user: false, admin: true, producer: false },
 } as const satisfies RoleMatrix;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -80,27 +80,28 @@ export function can(
  * whose route has no row here does not compile, and a row with no route file fails the mobile
  * test that walks `src/app` and compares the two directions.
  *
- * A row is mandatory even when it allows everybody: `{ user: true, admin: true }` is a
- * decision, and the difference between "everyone may see this" and "nobody decided" is
- * exactly what this shape exists to keep visible.
+ * A row is mandatory even when it allows everybody: `{ user: true, admin: true,
+ * producer: true }` is a decision, and the difference between "everyone may see this" and
+ * "nobody decided" is exactly what this shape exists to keep visible. A third role costs
+ * one decision per row rather than one default, which is the price of never guessing.
  *
  * The cost is that this package knows the route names of the app. That is the price of the
  * requirement that visibility cannot be declared anywhere else.
  */
 export const SCREEN_ACCESS = {
   // The tab group, in the order the tab bar renders it.
-  index: { user: true, admin: true },
-  meditation: { user: true, admin: true },
-  readings: { user: true, admin: true },
-  reflections: { user: true, admin: true },
-  settings: { user: true, admin: true },
+  index: { user: true, admin: true, producer: true },
+  meditation: { user: true, admin: true, producer: true },
+  readings: { user: true, admin: true, producer: true },
+  reflections: { user: true, admin: true, producer: true },
+  settings: { user: true, admin: true, producer: true },
   // Screens pushed on top of the tab bar.
-  barter: { user: true, admin: true },
-  "barter-inbox": { user: true, admin: true },
-  "barter-trade/[id]": { user: true, admin: true },
-  "dev-showcase": { user: true, admin: true },
-  modal: { user: true, admin: true },
-  "reading-modal": { user: true, admin: true },
+  barter: { user: true, admin: true, producer: true },
+  "barter-inbox": { user: true, admin: true, producer: true },
+  "barter-trade/[id]": { user: true, admin: true, producer: true },
+  "dev-showcase": { user: true, admin: true, producer: true },
+  modal: { user: true, admin: true, producer: true },
+  "reading-modal": { user: true, admin: true, producer: true },
 } as const satisfies RoleMatrix;
 
 export type ScreenName = keyof typeof SCREEN_ACCESS;

@@ -6,6 +6,7 @@ export * from "./permissions";
 export * from "./password";
 export * from "./demo-user";
 export * from "./admin-user";
+export * from "./producer-user";
 
 /**
  * The explicit schema object the Drizzle adapter needs (L10).

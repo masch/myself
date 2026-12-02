@@ -259,6 +259,26 @@ describe("AppConfig & resolveEnvironment Unit Tests", () => {
         }
       }
     });
+
+    it("maps PRODUCER_USER_PASSWORD from process.env (S3, R1-001)", () => {
+      // The producer credential takes the same route into the seed as the admin one:
+      // environment variable -> AppConfig binding -> seed option. Nothing reads it from a
+      // second place, so a deploy configures both identities the same way.
+      const original = process.env.PRODUCER_USER_PASSWORD;
+      process.env.PRODUCER_USER_PASSWORD =
+        "producer-password-from-the-environment";
+      try {
+        expect(getProcessEnv().PRODUCER_USER_PASSWORD).toBe(
+          "producer-password-from-the-environment",
+        );
+      } finally {
+        if (original === undefined) {
+          delete process.env.PRODUCER_USER_PASSWORD;
+        } else {
+          process.env.PRODUCER_USER_PASSWORD = original;
+        }
+      }
+    });
   });
 
   describe("AppConfig", () => {
@@ -289,6 +309,37 @@ describe("AppConfig & resolveEnvironment Unit Tests", () => {
       } finally {
         if (original !== undefined) {
           process.env.ADMIN_USER_PASSWORD = original;
+        }
+      }
+    });
+
+    it("keeps the producer seed password optional, trimmed and never defaulted (S3, R1-001)", () => {
+      // The developer's own environment must not decide what this test observes.
+      const original = process.env.PRODUCER_USER_PASSWORD;
+      delete process.env.PRODUCER_USER_PASSWORD;
+      try {
+        const absent = AppConfig.from({
+          ENVIRONMENT: "test",
+          TURSO_DATABASE_URL: ":memory:",
+        });
+        expect(absent.producerUserPassword).toBeUndefined();
+
+        const blank = AppConfig.from({
+          ENVIRONMENT: "test",
+          TURSO_DATABASE_URL: ":memory:",
+          PRODUCER_USER_PASSWORD: "   ",
+        });
+        expect(blank.producerUserPassword).toBeUndefined();
+
+        const supplied = AppConfig.from({
+          ENVIRONMENT: "test",
+          TURSO_DATABASE_URL: ":memory:",
+          PRODUCER_USER_PASSWORD: "  supplied-by-the-operator  ",
+        });
+        expect(supplied.producerUserPassword).toBe("supplied-by-the-operator");
+      } finally {
+        if (original !== undefined) {
+          process.env.PRODUCER_USER_PASSWORD = original;
         }
       }
     });
