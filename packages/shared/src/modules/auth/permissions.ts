@@ -98,14 +98,21 @@ export const SCREEN_ACCESS = {
   // `producer` is not a second admin — `curateContent` stays admin-only, so the two roles
   // are not a hierarchy.
   barter: { user: false, admin: true, producer: true },
-  meditation: { user: true, admin: true, producer: true },
+  // One tab, two views (T4). A native tab bar holds five tabs on Android, so the two
+  // practice screens share one tab and a segmented control picks between them. Every role
+  // practices: the tab itself is not what any row restricts.
+  practice: { user: true, admin: true, producer: true },
   readings: { user: true, admin: true, producer: true },
-  reflections: { user: true, admin: true, producer: true },
   settings: { user: true, admin: true, producer: true },
   // Screens pushed on top of the tab bar.
   "barter-inbox": { user: true, admin: true, producer: true },
   "barter-trade/[id]": { user: true, admin: true, producer: true },
   "dev-showcase": { user: true, admin: true, producer: true },
+  // The two views of the practice tab, kept as their own rows because their URLs still
+  // exist: `/meditation` and `/reflections` are deep links, and each one opens the shared
+  // practice screen with its view preselected. They are pushed screens now, not tabs.
+  meditation: { user: true, admin: true, producer: true },
+  reflections: { user: true, admin: true, producer: true },
   modal: { user: true, admin: true, producer: true },
   "reading-modal": { user: true, admin: true, producer: true },
 } as const satisfies RoleMatrix;

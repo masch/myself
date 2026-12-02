@@ -42,7 +42,6 @@ import {
   spacing,
   typography,
 } from "@/theme";
-import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 
 function formatTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -66,6 +65,13 @@ function ScreenAwake() {
   return null;
 }
 
+/**
+ * Displays the meditation session: timer, program, gong and reading.
+ *
+ * One of the two views of the practice tab (T4). It is not a route, so it renders no screen
+ * container of its own: `PracticeScreen` owns the safe area, the segmented control and the
+ * database guard, and this view fills what is left of it.
+ */
 function MeditationScreen() {
   // The lock is taken only while a session is running and this screen is the one on
   // top: the tab navigator keeps every tab mounted, so an unconditional hook held a
@@ -253,7 +259,11 @@ function MeditationScreen() {
   };
 
   return (
-    <ScreenContainer.Scroll>
+    // The tab's top inset belongs to `PracticeScreen`, which paints the segmented control
+    // above this view; taking it here too would leave the control floating below a gap. The
+    // bottom inset stays: the content scrolls under the tab bar, so the end of it needs the
+    // room, not the start.
+    <ScreenContainer.Scroll edges={["bottom"]}>
       {/* The lock follows the session and the screen, not the tab being mounted. */}
       {isRunning && isScreenFocused ? <ScreenAwake /> : null}
       {/* Main Timer Display Card */}
@@ -1025,16 +1035,13 @@ const styles = StyleSheet.create({
 });
 
 /**
- * The tab's route: this screen reads its readings and its program from the local database.
+ * The meditation view of the practice tab (T4).
  *
- * A barter simulation tab renders the app shell without the SQLite providers, so the guard
- * decides whether the screen is rendered at all — and it has to sit above
- * `MeditationScreen`, whose hooks reach for the database (see `RequiresLocalDatabase`).
+ * It used to be `(tabs)/meditation.tsx`, a route that wrapped itself in
+ * `RequiresLocalDatabase` and named itself with `MeditationRoute`. The guard moved out and
+ * up (`PracticeScreen` renders it above both views), so this file is the screen and nothing
+ * else — its body is unchanged.
  */
-export default function MeditationRoute() {
-  return (
-    <RequiresLocalDatabase>
-      <MeditationScreen />
-    </RequiresLocalDatabase>
-  );
+export function MeditationView() {
+  return <MeditationScreen />;
 }

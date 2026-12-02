@@ -14,7 +14,9 @@ import { TABS, visibleTabs } from "../tabs";
  * The tab bar and the permission matrix have to agree, and only the matrix decides.
  *
  * This file owns presentation, `SCREEN_ACCESS` owns visibility — for every screen, of which
- * the tab bar renders five. The assertions here are the seam between them: a tab without a
+ * the tab bar renders five. Since T4 that number is a platform limit on Android, not a
+ * coincidence: the two practice screens share one tab so the bar never needs six.
+ * The assertions here are the seam between them: a tab without a
  * row, or a row without a route file, each break something at runtime, and neither is caught
  * by the type alone. That the matrix covers the rest of the route tree is asserted where the
  * tree is (`src/app/__tests__/route-tree.test.ts`).
@@ -41,11 +43,25 @@ describe("tab catalogue", () => {
       .map((entry) => entry.replace(/\.tsx$/, ""))
       .sort();
 
-    // Six routes since barter became a tab (T3): the five content tabs plus the gondola.
-    expect(routes).toHaveLength(6);
+    // Five routes since the two practice screens became one tab (T4): the four remaining
+    // content tabs, practice, and the gondola — never more, because a native tab bar holds
+    // five and Android's Material Tabs is the platform limit that decided the merge.
+    expect(routes).toHaveLength(5);
 
     const names: string[] = TABS.map((tab) => tab.name).sort();
     expect(names).toEqual(routes);
+  });
+
+  it("merges the two practice screens into one tab", () => {
+    // The merge is the catalogue's business only: `/meditation` and `/reflections` stay
+    // reachable as routes (they are rows of the matrix and deep links seven browser specs
+    // open), but neither is a tab any more.
+    const names: string[] = TABS.map((tab) => tab.name);
+
+    expect(names).toContain("practice");
+    expect(names).not.toContain("meditation");
+    expect(names).not.toContain("reflections");
+    expect(TABS.find((tab) => tab.name === "practice")?.label).toBe("Práctica");
   });
 });
 

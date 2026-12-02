@@ -146,6 +146,22 @@ describe("canSeeScreen — navigation", () => {
     expect(canSeeScreen(`${USER_ROLE},${PRODUCER_ROLE}`, "barter")).toBe(true);
   });
 
+  it("lets every role see the practice tab, and keeps the two URLs it holds reachable", () => {
+    // A native tab bar holds five tabs, so the two practice screens became one tab (T4).
+    // The tab is a row like any other — every role practices — and the two URLs are still
+    // rows of their own, because they are still deep links that open the same content.
+    expect(SCREEN_ACCESS.practice).toEqual({
+      user: true,
+      admin: true,
+      producer: true,
+    });
+    for (const screen of ["meditation", "reflections"] as const) {
+      expect(`${screen}:${canSeeScreen(USER_ROLE, screen)}`).toBe(
+        `${screen}:true`,
+      );
+    }
+  });
+
   it("leaves the routes outside the session gate to their own list", () => {
     // They are not screens of the authenticated tree: a person following an emailed link
     // has no session yet, so a row here would describe a session that cannot exist.

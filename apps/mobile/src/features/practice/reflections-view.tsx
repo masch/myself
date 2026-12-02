@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { View, StyleSheet, ScrollView, Alert } from "react-native";
-import { Stack, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import {
   DateTime,
   type EntityId,
@@ -20,7 +20,6 @@ import {
   typography,
 } from "@/theme";
 import {
-  ScreenContainer,
   Accordion,
   Collapsible,
   ThemedText,
@@ -42,7 +41,6 @@ import {
   type ReflectionsViewState,
 } from "@/features/reflections/reflections-view-params";
 import { useUrlViewState } from "@/hooks/use-url-view-state";
-import { RequiresLocalDatabase } from "@/features/navigation/requires-local-database";
 import { useProgramPreview } from "@/features/reflections/hooks/use-program-preview";
 import { type ActiveCohortProgressDetail } from "@/features/reflections/domain/ports/reflection.repository.port";
 import {
@@ -456,15 +454,7 @@ function ReflectionsScreen() {
           : null));
 
   return (
-    <ScreenContainer.Tab>
-      <Stack.Screen
-        options={{
-          title: "Reflexiones",
-          headerLargeTitle: true,
-          headerShadowVisible: false,
-        }}
-      />
-
+    <View style={styles.screen}>
       {/* Segmented Tab Switcher */}
       <SegmentedControl
         values={[
@@ -1201,7 +1191,7 @@ function ReflectionsScreen() {
           onClose={() => setPreviewCohort(null)}
         />
       ) : null}
-    </ScreenContainer.Tab>
+    </View>
   );
 }
 
@@ -1320,16 +1310,15 @@ const styles = StyleSheet.create({
 });
 
 /**
- * The tab's route: this screen reads its reflections and cohorts from the local database.
+ * The reflections view of the practice tab (T4).
  *
- * A barter simulation tab renders the app shell without the SQLite providers, so the guard
- * decides whether the screen is rendered at all — and it has to sit above
- * `ReflectionsScreen`, whose hooks reach for the database (see `RequiresLocalDatabase`).
+ * It used to be `(tabs)/reflections.tsx`, a route that wrapped itself in
+ * `RequiresLocalDatabase`, declared its own header title and painted the tab's screen
+ * container. All three belong to the host now — `PracticeScreen` renders the guard above
+ * both views and owns the safe area, and the two URLs that open this view
+ * (`/reflections`, and the tab that preselects it) each say what the header is — so the
+ * render is a plain `View` around the same body.
  */
-export default function ReflectionsRoute() {
-  return (
-    <RequiresLocalDatabase>
-      <ReflectionsScreen />
-    </RequiresLocalDatabase>
-  );
+export function ReflectionsView() {
+  return <ReflectionsScreen />;
 }

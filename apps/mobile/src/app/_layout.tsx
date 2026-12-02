@@ -267,6 +267,16 @@ function AppShell({ mode }: { mode: AppShellMode }) {
                 headerTitle: "Entrega de Trueque",
               }}
             />
+            {/*
+              The two practice addresses (T4). They are pushed screens, not tabs, but they
+              are still screens of the authenticated tree and a visitor with no session may
+              not reach them: a file at the root of `app/` that no guard names is registered
+              outside every `Stack.Protected`, which is how they were reachable signed out.
+              No options here — each route sets its own title, and a screen declaring it twice
+              is one place too many to keep true.
+            */}
+            <Stack.Screen name="meditation" />
+            <Stack.Screen name="reflections" />
           </Stack.Protected>
           {/*
             The two deep-link landings belong to neither branch (S2, S13): a user

@@ -13,7 +13,10 @@ import type {
  * for itself. Restricting a tab is a change to its row in the matrix, never to this file.
  *
  * Since the matrix covers every authenticated screen, a `ScreenName` is not necessarily a
- * tab: this catalogue is the subset the tab bar renders, and it stays six entries.
+ * tab: this catalogue is the subset the tab bar renders, and it stays five entries — the
+ * platform's limit, not a style choice. `/meditation` and `/reflections` are still rows of
+ * the matrix and still routes; they are simply not tabs, because T4 merged them into
+ * `practice` rather than dropping a destination.
  *
  * The one thing this file still owns is the catalogue the matrix cannot know: the order of
  * the tabs and the icons the two platforms use.
@@ -43,19 +46,17 @@ export const TABS = [
     icon: { sf: "cart.fill", md: "shopping_cart" },
   },
   {
-    name: "meditation",
-    label: "Meditación",
+    // One tab, two views (T4): meditation and reflections share this tab, because Android's
+    // native tab bar holds five and the gondola took the fifth. The icon pair stays the one
+    // meditation had — a practice tab is recognisable by the practice it opens on.
+    name: "practice",
+    label: "Práctica",
     icon: { sf: "sparkles", md: "self_improvement" },
   },
   {
     name: "readings",
     label: "Lecturas",
     icon: { sf: "book.closed.fill", md: "menu_book" },
-  },
-  {
-    name: "reflections",
-    label: "Reflexiones",
-    icon: { sf: "text.bubble.fill", md: "psychology" },
   },
   {
     name: "settings",
