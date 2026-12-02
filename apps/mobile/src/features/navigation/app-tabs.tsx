@@ -14,9 +14,12 @@ import { canSeeTab, TABS, visibleTabs } from "./tabs";
  *
  * The role is known on the first render — the root gate mounts this tree only for a
  * resolved session — so the navigator is not built for one role and then rebuilt for
- * another. A later revalidation can still change the role, and that does remount the
- * navigator and reset its state, which is the right trade: a session whose permissions
- * changed is a different session.
+ * another. A later revalidation can still change the role, and that only flips `hidden`:
+ * the library keys its tab view on the visible route keys, so the navigator is remounted
+ * (and its state reset) only when the role change alters which tabs are visible, which is
+ * the right trade — a session whose permissions changed is a different session. Until a
+ * tab is restricted to a subset of roles, both roles see the same five tabs and no remount
+ * happens.
  */
 export function AppTabs() {
   const { user } = useSession();
