@@ -1,6 +1,6 @@
 # Role Capability Gating
 
-Status: open (feature branch `feat/role-capability-gating`, PR pending merge).
+Delivered on branch `feat/role-capability-gating`: PR #173 open against `main`, CI green except the human broccoli approval, merge pending.
 
 Turn the role model introduced by `user-authentication-and-roles` into an explicit permission model: one role vocabulary shared by the API and the app, an explicit capability matrix that decides what a role may do, and a tab bar where every tab declares which roles may see it.
 
@@ -56,6 +56,8 @@ Turn the role model introduced by `user-authentication-and-roles` into an explic
 
 **D9 (evidence).** `make check` green: 1097 mobile tests, 267 API tests, lint with no errors, typecheck, `expo-doctor` 20/20. Two independent verifier runs: the first found D2; the second compared 27 role spellings against the previous `hasRole(role, "admin")` with zero differences and confirmed no stale consumer of D7.
 
+**D11 (review round).** The automated review left one actionable finding: the `AppTabs` comment promised a navigator reset on every role change. The finding's mechanism was wrong — the library does key its tab view on the visible route keys (`node_modules/expo-router/build/native-tabs/NativeBottomTabsNavigator.js:102,146`), so the reset does happen when a role change alters the visible set — but the comment was still inaccurate, because today both roles see the same five tabs and no reset occurs. Corrected in `8a19e2c` with the condition stated. The review also passed the two things a human should weigh: the 403 body is a client-facing contract, and `requireRole` disappeared without leaving an alternative gate.
+
 **D10 (open item).** The native RDD review never started for this candidate: after the intended-untracked selection the provider returns `stop / managed_assets_outdated`, and its own `gentle-ai sync --agent pi` continuation did not clear the stale digest. The review is therefore absent, not passed; the two independent verifier runs are the only outside view this change has had.
 
 - **Completion & Delivery**:
@@ -63,5 +65,5 @@ Turn the role model introduced by `user-authentication-and-roles` into an explic
   - `requireCapability` gates the four curated-write routes; the app asks `can(role, "curateContent")`; `curation-access.ts` and its test deleted.
   - `TABS` catalogue with `visibleTo` per tab, one `AppTabs` for both layouts, and `NoTabAccessNotice` for a session no tab allows.
   - Verified with `make check`: 1097 mobile tests, 267 API tests, lint, typecheck, `expo-doctor` 20/20. Two independent verifier runs, no blocker.
-  - Tracking issue [#172](https://github.com/masch/myself/issues/172); delivery on feature branch `feat/role-capability-gating` (4 commits: `cb596c9`, `0acaeff`, `306e2a2`, and this document).
+  - Tracking issue [#172](https://github.com/masch/myself/issues/172); delivery on feature branch `feat/role-capability-gating` (5 commits: `cb596c9`, `0acaeff`, `306e2a2`, this document, and `8a19e2c` for the review finding).
   - The native RDD review was not obtained: the provider stops at `managed_assets_outdated` and its own sync continuation does not clear it (see D10). The reviewer should treat this as "no native review", not "native review passed".
