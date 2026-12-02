@@ -2,7 +2,7 @@ import { account, session, user, verification } from "./schema";
 
 export * from "./schema";
 export * from "./roles";
-export * from "./capabilities";
+export * from "./permissions";
 export * from "./password";
 export * from "./demo-user";
 export * from "./admin-user";
