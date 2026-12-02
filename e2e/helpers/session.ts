@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 /**
  * Signing in as the seeded admin, shared by every spec that needs a session.
  *
- * Curated-content writes are admin-only (`requireRole("admin")`, S6) and the app tree
+ * Curated-content writes need the `curateContent` capability (`requireCapability`, S6) and the app tree
  * itself is behind the session gate (S13), so a browser with no session sees the sign-in
  * form instead of the screen under test. The credential is the one
  * `playwright.config.ts` normalized for this run: it seeds the admin identity the API

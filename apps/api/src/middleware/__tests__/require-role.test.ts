@@ -1,14 +1,25 @@
 import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
-import { ErrorCode } from "@myself/shared";
+import {
+  ErrorCode,
+  hasRole as sharedHasRole,
+  parseRoles as sharedParseRoles,
+} from "@myself/shared";
 import type { AppEnv } from "../../types";
 import { handleApiError } from "../../errors";
 import {
   hasRole,
   parseRoles,
-  requireRole,
+  requireCapability,
   type SessionRoleResolver,
 } from "../require-role";
+
+describe("the convention has one implementation (S5)", () => {
+  it("re-exports the shared parser instead of keeping a copy", () => {
+    expect(parseRoles).toBe(sharedParseRoles);
+    expect(hasRole).toBe(sharedHasRole);
+  });
+});
 
 describe("parseRoles — the comma-separated role convention (S5)", () => {
   it("reads a single role", () => {
@@ -70,14 +81,14 @@ describe("hasRole — admin membership (S5)", () => {
   });
 });
 
-describe("requireRole middleware (S5, S6)", () => {
+describe("requireCapability middleware (S5, S6)", () => {
   function appWith(resolveRole: SessionRoleResolver) {
     let nextReached = false;
     let seenHeaders: Headers | undefined;
 
     const app = new Hono<AppEnv>().onError(handleApiError).post(
       "/curated",
-      requireRole("admin", (headers) => {
+      requireCapability("curateContent", (headers) => {
         seenHeaders = headers;
         return resolveRole(headers);
       }),
@@ -133,7 +144,7 @@ describe("requireRole middleware (S5, S6)", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: string; code: string };
     expect(body).toEqual({
-      error: 'The "admin" role is required',
+      error: 'The "curateContent" capability is required',
       code: ErrorCode.FORBIDDEN,
     });
     expect(nextReached()).toBe(false);
