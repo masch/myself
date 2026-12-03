@@ -133,24 +133,34 @@ export function canSeeScreen(
  * The routes registered **outside** the session gate, by the route file's name.
  *
  * They are not screens this matrix decides, because the session that would ask has no
- * session yet: `sign-in` and `sign-up` are how one is obtained, and `forgot-password`,
+ * session yet: `sign-in` and `sign-up` are how one is obtained, `forgot-password`,
  * `reset-password` and `verify-email` are landings for a link mailed to someone who cannot
- * sign in — registering those inside the gate locks out the person following them.
+ * sign in, and `reading/[id]` is public content a link opens — registering those inside the
+ * gate locks out the person following them.
  *
  * The list is explicit rather than an omission, so the structural test can assert that the
  * route tree is exactly {@link SCREEN_ACCESS} plus this list: a new screen cannot fall into
  * the anonymous gap unnoticed, and a route can never be both (the mobile test pins that).
  */
 /**
- * The routes an emailed link opens, with or without a session (D2).
+ * The routes a link opens, with or without a session (D2, T7).
  *
  * A person who follows a reset or verification link is usually already signed in on that
- * device, so these are reachable from inside the authenticated tree as well as outside it.
- * The guard is mounted by session mode rather than by route, which is why it has to know
- * them: asking the matrix would find no row and bounce a reset form that never appears or
- * an address that never verifies.
+ * device; a person who follows a shared reading link may be either, and a reading is curated
+ * public content, so its address has to work for both. The guard is mounted by session mode
+ * rather than by route, which is why it has to know them: asking the matrix would find no
+ * row and bounce a reset form that never appears, an address that never verifies, or a
+ * reading a signed-in friend just shared.
+ *
+ * One entry carries a value in its address at run time (`reading/b000…`) where the route
+ * file says `reading/[id]`, so the guard matches these rows by shape — the same placeholder
+ * matching the matrix's dynamic rows get — and never by exact name.
  */
-export const LINK_ROUTES = ["reset-password", "verify-email"] as const;
+export const LINK_ROUTES = [
+  "reading/[id]",
+  "reset-password",
+  "verify-email",
+] as const;
 
 /** The routes that belong to a visitor with no session; a signed-in one is sent home. */
 export const SESSION_FREE_ROUTES = [

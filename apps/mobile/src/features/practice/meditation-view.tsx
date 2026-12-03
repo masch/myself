@@ -17,6 +17,7 @@ import {
   type MeditationViewState,
 } from "@/features/meditation/meditation-view-params";
 import { useUrlViewState } from "@/hooks/use-url-view-state";
+import { ShareReadingButton } from "./share-reading-button";
 import {
   AppButton,
   AppIcon,
@@ -451,14 +452,24 @@ function MeditationScreen() {
                   </View>
                 </View>
 
-                {candidateReadings.length > 1 && (
-                  <ChipButton
-                    title="Elegir otra"
-                    icon="sf:arrow.triangle.2.circlepath"
-                    variant="purple"
-                    onPress={() => moveReading(1)}
+                <View style={styles.readingStepActions}>
+                  {/*
+                    The link to this text (T7): the meditation view is where a reading is
+                    being read, so it is where the address that opens it is produced.
+                  */}
+                  <ShareReadingButton
+                    readingId={activeReading.id}
+                    title={activeReading.title || activeReading.author_name}
                   />
-                )}
+                  {candidateReadings.length > 1 && (
+                    <ChipButton
+                      title="Elegir otra"
+                      icon="sf:arrow.triangle.2.circlepath"
+                      variant="purple"
+                      onPress={() => moveReading(1)}
+                    />
+                  )}
+                </View>
               </View>
 
               <View style={styles.quoteBox}>
@@ -848,6 +859,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
+  },
+  readingStepActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    // The author block shrinks and wraps; the controls keep the width of their titles.
+    flexShrink: 0,
   },
   readingAuthorInfo: {
     flexDirection: "row",

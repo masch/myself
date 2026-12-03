@@ -4,7 +4,9 @@ import {
   CAPABILITIES,
   can,
   canSeeScreen,
+  LINK_ROUTES,
   SCREEN_ACCESS,
+  SESSION_FREE_ROUTES,
   type RoleMatrix,
   type ScreenName,
 } from "../permissions";
@@ -170,6 +172,18 @@ describe("canSeeScreen — navigation", () => {
         `${screen}:true`,
       );
     }
+  });
+
+  it("lists a shared reading among the routes a link opens (T7)", () => {
+    // A reading is curated public content: the link has to open with no session, and it
+    // must not bounce a signed-in reader either, so the entry belongs with the link
+    // landings rather than with the visitor-only routes. Its row is written with the
+    // placeholder the route file has, because that is what the address carries as a value.
+    expect(LINK_ROUTES as readonly string[]).toContain("reading/[id]");
+    expect(SESSION_FREE_ROUTES as readonly string[]).not.toContain(
+      "reading/[id]",
+    );
+    expect(ANONYMOUS_ROUTES as readonly string[]).toContain("reading/[id]");
   });
 
   it("leaves the routes outside the session gate to their own list", () => {

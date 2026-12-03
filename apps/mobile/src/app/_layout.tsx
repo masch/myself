@@ -297,6 +297,16 @@ function AppShell({ mode }: { mode: AppShellMode }) {
             options={{ headerShown: false }}
           />
           <Stack.Screen name="verify-email" options={{ headerShown: false }} />
+          {/*
+            A shared reading (T7), and the third of these landings. A meditation reading is
+            curated public content the API already serves without a session, so a link to one
+            must open for a visitor and for a signed-in reader alike — neither guarded branch
+            can own it. It joins the list last for the reason above: `(tabs)` stays the first
+            declared route, which is where a sign-in lands. The screen paints its own header
+            because it is also the first screen a person may ever see, with nothing to go back
+            to.
+          */}
+          <Stack.Screen name="reading/[id]" options={{ headerShown: false }} />
         </Stack>
       </ToastProvider>
     </ThemeProvider>

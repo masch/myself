@@ -18,12 +18,15 @@ tab layout into the screens that actually need a local database.
 
 **S6.** There is no unauthenticated shell: a person enters the app only with a validated session, and a shared producer link without one lands on the sign-in form. The user decided: "5 sacar ese modo, ahora solo se pude ingresar ocn ususarios valiados".
 
+**S7.** A link to the meditation reading of the day can be shared and opens **without a session**: "en este caso no hace falta session". A person's own reflections will be saved on the server later and are out of scope.
+
 ## Tasks
 
 - **T1** (S1) — `SCREEN_ACCESS` replaces `TAB_ACCESS`: one row per authenticated route, `ScreenName` is its key type, `canSeeScreen` replaces `canSeeTab`, every row still decides every role. One guard in the authenticated tree redirects a session that may not see the current route, and a test walks `src/app/**` so a route without a row — or a row without a route — fails. Anonymous routes (sign-in, sign-up, forgot-password, reset-password, verify-email) are listed explicitly and excluded by construction.
 - **T2** (S3) — `producer` joins the catalogue with `PRODUCER_ROLE`, a shared identity, the API seed, the local mirror and the seed tests. Every row of both matrices must decide it, which is the compile-time cost the shape is designed to charge.
 - **T4** (S5) — `practice` becomes one tab holding the two practice views behind a segmented control; `/meditation` and `/reflections` stay live as pushed screens, so seven browser specs and every shared link keep working. `(tabs)/meditation.tsx` and `(tabs)/reflections.tsx` are gone; the tab bar is five destinations for every role that sees the gondola.
 - **T6** (S6) — the `ungated` mode is gone: one root tree, `AppShellMode` is the two session states, `isBarterSimulationTab`/`SimulationTabNotice` and the tab bar's hardcoded `PRODUCER_ROLE` are deleted, and the two specs that described the mode go with it.
+- **T7** (S7) — `/reading/[id]` as a public content screen outside both guards, the share control where the reading is being read, and placeholder-aware matching so the guard recognises `reading/abc123` as the `reading/[id]` row.
 - **T3** (S2, S4) — `barter.tsx` moves into `(tabs)` with its icon and label, its row allows `admin` and `producer`, the two tab layouts stop replacing the whole navigator, and the five screens that use SQLite wrap their content in `RequiresLocalDatabase`.
 
 ## Log
@@ -74,9 +77,14 @@ tab layout into the screens that actually need a local database.
 
 **D16 (flakiness, bisected).** While validating this pass, `e2e/practice-tab.spec.ts` failed on different tests in different runs, including on the previous commit with the working tree stashed, with `[MobileErrorHandler] Error: Error finalizing statement` from the SQLite web worker. It is the OPFS single-tab limitation this repository already documents, not a deterministic defect in this change; the last run of that spec was green 4/4 and the full suite is run before committing.
 
+**D18 (the shared link, and what it is not).** The shared entity is curated: a reading has an `id`, translations, and a public `GET /v1/readings/:id`, so the link reveals nothing a browser could not fetch by hand — which is why it opens with no session, and why the screen states every failure (loading, missing, unreachable) instead of leaving a blank frame. Reading is free and meditating needs an account, so the screen carries the action rather than the gate. The "day" is context, not identity: a reading has no date, and if the daily programme later decides which reading belongs to a day, that is a server question and the link still names the reading. Beyond this change: an `https` link opens the **web** until universal links exist (domain + `apple-app-site-association` + `assetlinks.json`); `myself://reading/<id>` opens the app today. And when reflections reach the server, sharing one must be an explicit, revocable act recorded in the schema — synchronising is not publishing.
+
+**D19 (one matching rule forBoth lists).** The guard matched the link routes by exact name, so `reading/abc123` would have been neither a link route nor a matrix row and would have been bounced home. `matchesRow` now answers for the matrix and the link list alike, placeholder included, with tests for the value form and for a name that is neither.
+
 - **Completion & Delivery**:
   - T1 (`56b55fa`): `SCREEN_ACCESS` (one row per authenticated route), `canSeeScreen`, the single route guard, the structural route-tree test and the tab gate.
   - T2 (`5ff3fba`): `producer` in `ROLES`, its shared identity, the AppConfig credential binding documented in `.dev.vars.example`, and the extended seed tests.
+  - T7: public `/reading/[id]` screen, share control, placeholder-aware guard matching.
   - T6: no unauthenticated shell; the producer parameter selects a producer, never an entry.
   - T4: `practice` tab, the two views extracted from the route files, `/meditation` and `/reflections` kept as pushed screens, four tests for the composer.
   - T3 (`b9b88d8`): barter as a tab restricted to `admin` and `producer`, `RequiresLocalDatabase` around the five SQLite screens, the tab layouts no longer replacing the navigator, and the Home card gated on the same question.

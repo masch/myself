@@ -79,6 +79,30 @@ export function screenHref(screen: string): string {
 }
 
 /**
+ * Whether `row` is the route `candidate` names.
+ *
+ * One rule for both questions the guard asks — the matrix's rows and the list of routes a
+ * link opens — because they are written the same way: a row says `barter-trade/[id]` or
+ * `reading/[id]` where the address carries a value, so a comparison by exact name would be
+ * true for the file and false for the route the person is on.
+ */
+function matchesRow(row: string, candidate: string): boolean {
+  const rowParts = row.split("/");
+  const parts = candidate.split("/");
+  if (rowParts.length !== parts.length) {
+    return false;
+  }
+  return rowParts.every(
+    (part, index) => DYNAMIC_SEGMENT.test(part) || part === parts[index],
+  );
+}
+
+/** Whether `candidate` is one of `rows`, with a placeholder standing for a value. */
+function listedRoute(rows: readonly string[], candidate: string): boolean {
+  return rows.some((row) => matchesRow(row, candidate));
+}
+
+/**
  * The row `segments` is the route of, or `null` when the matrix holds none.
  *
  * An exact name wins; otherwise a dynamic row of the same depth is matched, since the router
@@ -90,17 +114,8 @@ function screenFor(matrix: RoleMatrix, candidate: string): string | null {
     return candidate;
   }
 
-  const parts = candidate.split("/");
   for (const row of Object.keys(matrix)) {
-    const rowParts = row.split("/");
-    if (rowParts.length !== parts.length) {
-      continue;
-    }
-    if (
-      rowParts.every(
-        (part, index) => DYNAMIC_SEGMENT.test(part) || part === parts[index],
-      )
-    ) {
+    if (matchesRow(row, candidate)) {
       return row;
     }
   }
@@ -151,12 +166,18 @@ export function decideScreenAccess(
 
   // The routes a link opens are none of this guard's business: they are reachable *with*
   // a session on purpose, because the person following the link in their email is usually
-  // already signed in, which is why they sit outside the protected groups. The guard is
-  // mounted by session mode rather than by route, so it does see them, and asking the
-  // matrix would find no row and send them home — a reset form that never appears, an
-  // address that never verifies. `sign-in` and `sign-up` are deliberately not in this set:
-  // a session that reaches them is sent home, which is what a signed-in person wants.
-  if ((LINK_ROUTES as readonly string[]).includes(candidate)) {
+  // already signed in, and a shared reading is public content that has to open for both.
+  // They sit outside the protected groups, and the guard is mounted by session mode rather
+  // than by route, so it does see them; asking the matrix would find no row and send them
+  // home — a reset form that never appears, an address that never verifies, a shared
+  // reading bounced for a signed-in friend. `sign-in` and `sign-up` are deliberately not in
+  // this set: a session that reaches them is sent home, which is what a signed-in person
+  // wants.
+  //
+  // Matched by shape, not by name: a reading's address carries its id
+  // (`reading/b000…`) where the row says `reading/[id]`, and the exact-name comparison this
+  // used to do answered "not a link route" for every reading anyone actually shared.
+  if (listedRoute(LINK_ROUTES, candidate)) {
     return { kind: "stay", screen: candidate };
   }
 

@@ -270,3 +270,41 @@ describe("the guard and the routes a link opens", () => {
     ).toBe("redirect");
   });
 });
+
+/**
+ * A shared reading (T7).
+ *
+ * A meditation reading is curated public content, so its address has to open for a person
+ * who has no session — and stay open for one who does, which is why it is listed beside the
+ * reset and verification landings rather than among the visitor-only routes. The router
+ * hands the *value* the address carries (`reading/b000…`) where the route file says
+ * `reading/[id]`, so the guard has to match that row by shape: an exact-name comparison
+ * sees `reading/b000…`, finds nothing in a list written as `reading/[id]`, and would send a
+ * perfectly good link home.
+ */
+describe("the guard and a shared reading link", () => {
+  const READING_ID = "b0000000-0000-4000-8000-000000000001";
+
+  it("keeps the address a shared link carries, for every role and for none", () => {
+    for (const role of [...ROLES, null, undefined]) {
+      const decision = decideScreenAccess(
+        SCREEN_ACCESS,
+        ["reading", READING_ID],
+        role,
+      );
+      expect(`${String(role)}:${JSON.stringify(decision)}`).toBe(
+        `${String(role)}:${JSON.stringify({ kind: "stay", screen: `reading/${READING_ID}` })}`,
+      );
+    }
+  });
+
+  it("does not read the folder, or a longer path, as that reading", () => {
+    // The placeholder stands for exactly one segment: `/reading` names no reading, and the
+    // address of something below it is not the route the row describes.
+    for (const segments of [["reading"], ["reading", READING_ID, "extra"]]) {
+      expect(
+        `${segments.join("/")}:${decideScreenAccess(SCREEN_ACCESS, segments, USER_ROLE).kind}`,
+      ).toBe(`${segments.join("/")}:redirect`);
+    }
+  });
+});
