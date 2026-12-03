@@ -12,6 +12,28 @@ API_DIR          := apps/api
 MOBILE_DIR       := apps/mobile
 SHARED_DIR       := packages/shared
 
+# ── Cloudflare credentials for this repository ──
+#
+# Two checkouts on one machine can belong to two different Cloudflare accounts, and
+# `wrangler login` is per machine: whichever account it happens to hold is the one an
+# unconfigured command talks to. This makes the choice per repository instead.
+#
+# Put this project's values in `cloudflare.local.mk` at the repository root — git-ignored
+# (see `.gitignore`) — and every target below uses them, whatever the shell exported and
+# whoever is logged in:
+#
+#   CLOUDFLARE_API_TOKEN=…
+#   CLOUDFLARE_ACCOUNT_ID=…
+#
+# The token decides which account a command may touch; CLOUDFLARE_ACCOUNT_ID decides which
+# one it asks for. Pinning both is what stops two projects from fighting over one login.
+#
+# To create the token: Cloudflare dashboard → My Profile → API Tokens → "Edit Cloudflare
+# Workers" template, scoped to this project's account only.
+-include cloudflare.local.mk
+export CLOUDFLARE_API_TOKEN
+export CLOUDFLARE_ACCOUNT_ID
+
 # ── Tool Pins ─────────────────────────────────
 
 # expo-doctor is deliberately version-pinned. The targets below resolve it through
