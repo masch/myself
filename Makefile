@@ -454,6 +454,24 @@ prd-api-deploy: ## Deploy API to Cloudflare Workers (production)
 stg-api-deploy: ## Deploy API to Cloudflare Workers (staging)
 	cd $(API_DIR) && bun run deploy:staging
 
+.PHONY: stg-api-secret
+stg-api-secret: ## Set a Worker secret on staging, value read from the environment: make stg-api-secret NAME=AUTH_SECRET
+	@test -n "$(NAME)" || { echo "usage: NAME=<VARIABLE> make stg-api-secret"; exit 2; }
+	@test -n "$${$(NAME):-}" || { echo "ERROR: $(NAME) is empty or unset in this shell"; exit 2; }
+	@printf '%s' "$${$(NAME)}" | (cd $(API_DIR) && bunx wrangler secret put $(NAME) --env staging)
+	@echo "$(NAME) is set on the staging Worker"
+
+.PHONY: prd-api-secret
+prd-api-secret: ## Set a Worker secret on production, value read from the environment: make prd-api-secret NAME=AUTH_SECRET
+	@test -n "$(NAME)" || { echo "usage: NAME=<VARIABLE> make prd-api-secret"; exit 2; }
+	@test -n "$${$(NAME):-}" || { echo "ERROR: $(NAME) is empty or unset in this shell"; exit 2; }
+	@printf '%s' "$${$(NAME)}" | (cd $(API_DIR) && bunx wrangler secret put $(NAME))
+	@echo "$(NAME) is set on the production Worker"
+
+# Only the secrets the Worker reads at runtime belong here: AUTH_SECRET, TURSO_DATABASE_URL,
+# TURSO_AUTH_TOKEN, EMAIL_API_KEY. ADMIN_USER_PASSWORD and PRODUCER_USER_PASSWORD are not
+# Worker secrets — the seed hashes them into the database and the Worker never sees them.
+
 .PHONY: api-typecheck
 api-typecheck: ## Run typecheck for API only
 	bun turbo run typecheck --filter=@myself/api
