@@ -76,7 +76,7 @@ mock.module("@tanstack/react-query", () => ({
 }));
 
 const { PublicReadingScreen, resolveReadingTranslation } =
-  await import("../[id]");
+  await import("../public-reading-screen");
 const { AppButton, MeditationText } = await import("@/components");
 const { ApiHttpError, ApiNetworkError } =
   await import("@/infrastructure/http/errors");

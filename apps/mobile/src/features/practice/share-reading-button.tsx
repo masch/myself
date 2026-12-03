@@ -1,11 +1,6 @@
-import { Platform } from "react-native";
-import * as Linking from "expo-linking";
 import { ChipButton, useToast } from "@/components";
-import {
-  buildReadingLink,
-  readingShareMethod,
-  shareReading,
-} from "./reading-share";
+import { buildReadingLink, shareReading } from "./reading-share";
+import { readingShareStrategy } from "./reading-share-strategy";
 
 /**
  * "Compartir" on the reading the meditation view is showing (T7).
@@ -16,17 +11,11 @@ import {
  * with `navigator.clipboard` and says so in a toast — with the platform deciding how the link
  * leaves: the clipboard on the web, the share sheet on a phone (see `reading-share.ts`).
  *
- * The origin is the app's own address, which on the web is the browser's. On native there is
- * no such address yet: `app.json` declares only the `myself` scheme, so the share sheet
- * carries the app link `Linking` builds (`myself://reading/…`), which opens this screen for a
- * phone that has the app. An `https` link there needs universal links, which do not exist yet.
+ * Where the link points and how it leaves is the platform's own answer
+ * (`reading-share-strategy.ts` / `.web.ts`): a browser address copied to the clipboard, or the
+ * app's `myself://reading/…` link handed to the phone's share sheet. This component states
+ * neither, so the pair cannot drift apart here.
  */
-export function readingLinkOrigin(): string {
-  if (Platform.OS === "web") {
-    return window.location.origin;
-  }
-  return Linking.createURL("/");
-}
 
 export interface ShareReadingButtonProps {
   /** The reading the meditation view is showing. */
@@ -42,9 +31,10 @@ export function ShareReadingButton({
   const toast = useToast();
 
   const handleShare = async () => {
-    const link = buildReadingLink(readingLinkOrigin(), readingId);
+    const strategy = readingShareStrategy();
+    const link = buildReadingLink(strategy.origin(), readingId);
     const outcome = await shareReading({
-      method: readingShareMethod(Platform.OS),
+      method: strategy.method,
       link,
       title,
     });

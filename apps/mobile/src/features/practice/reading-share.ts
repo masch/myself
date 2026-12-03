@@ -28,6 +28,20 @@ export function readingShareMethod(platform: string): ReadingShareMethod {
   return platform === "web" ? "clipboard" : "share";
 }
 
+/**
+ * One platform's answer to "how does a link leave this device, and where does it point".
+ *
+ * Both halves together, because they are one decision: a browser copies a browser address, a
+ * phone offers its own link to its own share sheet. Split across two branches inside a
+ * component, the pair can drift apart; behind a strategy, each platform file states its
+ * contract once.
+ */
+export interface ReadingShareStrategy {
+  method: ReadingShareMethod;
+  /** The origin a shared link is built from, as this platform knows it. */
+  origin(): string;
+}
+
 /** What became of a share, so the caller can say it instead of staying silent. */
 export type ReadingShareOutcome = "copied" | "shared" | "failed";
 
