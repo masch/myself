@@ -438,6 +438,14 @@ prd-api-db-shell: ## Open interactive Turso shell to production database
 api-db-shell-production: prd-api-db-shell ## Alias for prd-api-db-shell
 
 
+.PHONY: print-api-staging-url
+print-api-staging-url: ## Print the deployed staging API URL (CI health checks)
+	@echo $(API_STAGING_URL)
+
+.PHONY: print-api-production-url
+print-api-production-url: ## Print the deployed production API URL (CI health checks)
+	@echo $(API_PRODUCTION_URL)
+
 .PHONY: prd-api-deploy
 prd-api-deploy: ## Deploy API to Cloudflare Workers (production)
 	cd $(API_DIR) && bun run deploy

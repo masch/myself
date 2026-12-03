@@ -176,6 +176,29 @@ jobs:
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         run: make stg-api-deploy
 
+      - name: Verify the deployed staging API answers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          # A Worker can deploy successfully and still throw on every request — a missing
+          # secret, a binding that is not there — and the run would report success while the
+          # service is down. The deploy only counts once the service answers.
+          url="$(make -s print-api-staging-url)"
+          echo "verifying $url/health"
+          for attempt in 1 2 3 4 5 6; do
+            code="$(curl -s -o /tmp/health-body -w '%{http_code}' "$url/health" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "health OK: $(cat /tmp/health-body)"
+              exit 0
+            fi
+            echo "attempt $attempt: HTTP $code"
+            sleep 10
+          done
+          echo "::error::the deployed API does not answer: last body was"
+          cat /tmp/health-body
+          exit 1
+
   deploy_mobile_production:
     name: "Production: Deploy Mobile Web (EAS)"
     needs: [changes]
@@ -286,3 +309,26 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         run: make prd-api-deploy
+
+      - name: Verify the deployed production API answers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          # A Worker can deploy successfully and still throw on every request — a missing
+          # secret, a binding that is not there — and the run would report success while the
+          # service is down. The deploy only counts once the service answers.
+          url="$(make -s print-api-production-url)"
+          echo "verifying $url/health"
+          for attempt in 1 2 3 4 5 6; do
+            code="$(curl -s -o /tmp/health-body -w '%{http_code}' "$url/health" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "health OK: $(cat /tmp/health-body)"
+              exit 0
+            fi
+            echo "attempt $attempt: HTTP $code"
+            sleep 10
+          done
+          echo "::error::the deployed API does not answer: last body was"
+          cat /tmp/health-body
+          exit 1
