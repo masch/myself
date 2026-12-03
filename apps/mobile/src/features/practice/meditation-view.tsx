@@ -73,11 +73,19 @@ function ScreenAwake() {
  * container of its own: `PracticeScreen` owns the safe area, the segmented control and the
  * database guard, and this view fills what is left of it.
  */
-function MeditationScreen() {
+function MeditationScreen({ active = true }: { active?: boolean }) {
   // The lock is taken only while a session is running and this screen is the one on
   // top: the tab navigator keeps every tab mounted, so an unconditional hook held a
   // lock for a session the user might not even be looking at.
   const [isScreenFocused, setIsScreenFocused] = useState(true);
+  /**
+   * Whether this view is the one on show inside the practice tab.
+   *
+   * The navigator's focus is not enough: the tab keeps a visited view mounted (so a running
+   * session survives a switch), and with both mounted the route stays `/practice` for both.
+   * Everything that must follow the *visible* view — the wake lock today — reads this.
+   */
+  const shown = active;
   useFocusEffect(
     useCallback(() => {
       setIsScreenFocused(true);
@@ -266,7 +274,7 @@ function MeditationScreen() {
     // room, not the start.
     <ScreenContainer.Scroll edges={["bottom"]}>
       {/* The lock follows the session and the screen, not the tab being mounted. */}
-      {isRunning && isScreenFocused ? <ScreenAwake /> : null}
+      {isRunning && isScreenFocused && shown ? <ScreenAwake /> : null}
       {/* Main Timer Display Card */}
       <Card variant="elevated" padding="none" style={styles.timerCard}>
         <Badge
@@ -1060,6 +1068,17 @@ const styles = StyleSheet.create({
  * up (`PracticeScreen` renders it above both views), so this file is the screen and nothing
  * else — its body is unchanged.
  */
-export function MeditationView() {
-  return <MeditationScreen />;
+export interface MeditationViewProps {
+  /**
+   * False while the practice tab is showing the other view.
+   *
+   * The host keeps a visited view mounted so a running session survives a switch, which means
+   * the navigator's focus is true for both. Anything that must follow what the person is
+   * actually looking at — the wake lock — reads this instead.
+   */
+  active?: boolean;
+}
+
+export function MeditationView({ active = true }: MeditationViewProps) {
+  return <MeditationScreen active={active} />;
 }

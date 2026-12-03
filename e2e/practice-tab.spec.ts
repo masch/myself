@@ -90,28 +90,23 @@ test("a deep link opens the same content with its view preselected", async ({
   test.setTimeout(120000);
   await page.setViewportSize(PHONE);
 
-  // `/reflections` is not a tab any more, and still shows reflections with the Reflections
-  // segment of the shared control already chosen.
+  // `/reflections` is not a tab any more: it shows the reflections view on its own address,
+  // with no view switcher — the address names one view, so there is nothing to switch.
   await page.goto("/reflections");
-  await expect(page.getByRole("tab", { name: "Reflexiones" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-    { timeout: 30000 },
-  );
   await expect(page.getByText("Cola Diaria", { exact: true })).toBeVisible({
     timeout: 30000,
   });
+  await expect(
+    page.getByRole("tab", { name: "Reflexiones" }),
+  ).not.toBeVisible();
   await expect(page).toHaveURL(/\/reflections(\?|$)/);
 
-  // Same for the other URL: the meditation view, on its own address.
+  // Same for the other URL: the meditation view, on its own address and with no switcher.
   await page.goto("/meditation");
   await expect(
     page.getByRole("button", { name: "Iniciar Meditación" }),
   ).toBeVisible({ timeout: 30000 });
-  await expect(page.getByRole("tab", { name: "Meditación" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page.getByRole("tab", { name: "Meditación" })).not.toBeVisible();
   await expect(page).toHaveURL(/\/meditation(\?|$)/);
 });
 

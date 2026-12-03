@@ -90,7 +90,7 @@ export function PracticeScreen({
       ) : null}
       {visited.has("meditation") ? (
         <View style={view === "meditation" ? styles.shown : styles.hidden}>
-          <MeditationView />
+          <MeditationView active={view === "meditation"} />
         </View>
       ) : null}
       {visited.has("reflections") ? (
