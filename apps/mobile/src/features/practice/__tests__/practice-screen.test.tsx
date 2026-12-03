@@ -94,6 +94,21 @@ describe("PracticeScreen", () => {
     ]);
   });
 
+  it("keeps a visited view in the tree when the person switches away", () => {
+    // The rule this file exists for, and the one a silent revert can break while every other
+    // case still passes: the view nobody is looking at is still rendered, so its state (the
+    // running session) is never thrown away.
+    const harness = createHookHarness();
+    harness.render(<PracticeScreen />);
+
+    control?.onValueChange("reflections");
+    meditationRenders = 0;
+    reflectionsRenders = 0;
+    harness.render(<PracticeScreen />);
+
+    expect(`${meditationRenders}/${reflectionsRenders}`).toBe("1/1");
+  });
+
   it("does not mount the second view until it is asked for", () => {
     // Lazy on purpose: a mounted view runs a database read, a wake lock and a URL-state
     // hook, and nobody asked for that view yet.

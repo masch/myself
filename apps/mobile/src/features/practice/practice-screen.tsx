@@ -77,14 +77,27 @@ export function PracticeScreen({
   };
 
   return (
-    <ScreenContainer.Tab>
-      <SegmentedControl
-        values={PRACTICE_VIEWS}
-        selectedValue={view}
-        onValueChange={setView}
-        style={styles.views}
-      />
-      {view === "meditation" ? <MeditationView /> : <ReflectionsView />}
+    // `pushed` sits under a native stack header, which has already consumed the status bar:
+    // insetting for it again would spend a phone screen's worth of space on nothing.
+    <ScreenContainer.Tab edges={isTab ? undefined : ["bottom"]}>
+      {isTab ? (
+        <SegmentedControl
+          values={PRACTICE_VIEWS}
+          selectedValue={view}
+          onValueChange={select}
+          style={styles.views}
+        />
+      ) : null}
+      {visited.has("meditation") ? (
+        <View style={view === "meditation" ? styles.shown : styles.hidden}>
+          <MeditationView />
+        </View>
+      ) : null}
+      {visited.has("reflections") ? (
+        <View style={view === "reflections" ? styles.shown : styles.hidden}>
+          <ReflectionsView />
+        </View>
+      ) : null}
     </ScreenContainer.Tab>
   );
 }
