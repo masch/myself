@@ -476,6 +476,16 @@ prd-api-deploy: ## Deploy API to Cloudflare Workers (production)
 stg-api-deploy: ## Deploy API to Cloudflare Workers (staging)
 	cd $(API_DIR) && bun run deploy:staging
 
+.PHONY: cf-env
+cf-env: ## Show which Cloudflare credentials make will use, without printing the token
+	@echo "token:        $$(if [ -n "$${CLOUDFLARE_API_TOKEN:-}" ]; then echo "set, $${#CLOUDFLARE_API_TOKEN} chars"; else echo "unset — make will fall back to your wrangler login"; fi)"
+	@echo "account id:   $${CLOUDFLARE_ACCOUNT_ID:-unset}"
+	@echo "from:         $$(test -f cloudflare.local.mk && echo cloudflare.local.mk || echo "nowhere — the file does not exist at the repository root")"
+
+.PHONY: cf-whoami
+cf-whoami: ## Ask Cloudflare who make is, with the credentials make actually has
+	cd $(API_DIR) && bunx wrangler whoami
+
 .PHONY: stg-api-secret
 stg-api-secret: ## Set a Worker secret on staging, value read from the environment: make stg-api-secret NAME=AUTH_SECRET
 	@test -n "$(NAME)" || { echo "usage: NAME=<VARIABLE> make stg-api-secret"; exit 2; }
