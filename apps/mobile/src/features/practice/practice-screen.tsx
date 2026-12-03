@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { ScreenContainer, SegmentedControl } from "@/components";
 import { layout } from "@/theme";
 import { MeditationView } from "./meditation-view";
@@ -42,12 +42,39 @@ export interface PracticeScreenProps {
    * the two thin root routes pass the one their URL names.
    */
   initialView?: PracticeView;
+  /**
+   * `pushed` is a screen under a native stack header (`/meditation`, `/reflections`):
+   * the address already names one view, so there is no switcher to disagree with it, and
+   * the header has consumed the status bar, so the container must not inset for it again.
+   */
+  variant?: "tab" | "pushed";
 }
 
 export function PracticeScreen({
   initialView = "meditation",
+  variant = "tab",
 }: PracticeScreenProps) {
   const [view, setView] = useState<PracticeView>(initialView);
+  /**
+   * Which views have been shown at least once.
+   *
+   * A visited view stays mounted when the person switches away: before the merge both
+   * screens were tabs and the navigator kept them mounted, and `useMeditation` keeps a
+   * running session in state — unmounting would reset the timer to zero while the session
+   * service stayed armed behind a screen that says nothing is running. Lazy so the second
+   * view's hooks (database, wake lock, URL state) still never run until it is asked for.
+   */
+  const [visited, setVisited] = useState<ReadonlySet<PracticeView>>(
+    () => new Set<PracticeView>([initialView]),
+  );
+  const isTab = variant === "tab";
+
+  const select = (next: PracticeView) => {
+    setView(next);
+    setVisited((previous) =>
+      previous.has(next) ? previous : new Set([...previous, next]),
+    );
+  };
 
   return (
     <ScreenContainer.Tab>
@@ -63,6 +90,9 @@ export function PracticeScreen({
 }
 
 const styles = StyleSheet.create({
+  /** A hidden view keeps its state and its running session; it only leaves the layout. */
+  shown: { flex: 1 },
+  hidden: { display: "none" },
   // The same gutter and rhythm the reflections view already used for its own switcher, so
   // the two stacked controls on that view line up instead of nesting.
   views: {

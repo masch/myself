@@ -25,7 +25,7 @@ export default function ReflectionsRoute() {
           headerShadowVisible: false,
         }}
       />
-      <PracticeScreen initialView="reflections" />
+      <PracticeScreen initialView="reflections" variant="pushed" />
     </>
   );
 }

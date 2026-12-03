@@ -73,9 +73,11 @@ test("switching the segment inside the tab does not rewrite the address", async 
   await expect(page.getByText("Cola Diaria", { exact: true })).toBeVisible({
     timeout: 30000,
   });
+  // Still mounted, no longer shown: a visited view keeps its state (and a running session)
+  // instead of being destroyed by the switch.
   await expect(
     page.getByRole("button", { name: "Iniciar Meditación" }),
-  ).toHaveCount(0);
+  ).not.toBeVisible();
 
   // ...and the address did not move: the segment is local state.
   await expect(page).toHaveURL(/\/practice$/);

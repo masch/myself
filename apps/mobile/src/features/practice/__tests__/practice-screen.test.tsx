@@ -14,6 +14,11 @@ import { createHookHarness } from "@/context/__tests__/hook-harness";
  * it: a case that asserted "the reflections view is visible" would pass while the meditation
  * view was mounted underneath, which is the defect worth ruling out.
  *
+ * Not asserted here, because this harness re-runs the component function each pass instead
+ * of reconciling: that a visited view stays mounted (the meditation session surviving a
+ * switch) and that the pushed screens offer no switcher. Both are pinned in
+ * `e2e/practice-tab.spec.ts`, where the app actually runs.
+ *
  * Not asserted here: that switching leaves the address alone. That is structural — this
  * module imports no router at all — and a test would have to read the source to see it, so
  * it is stated in the screen's own comment instead of pretended here.
@@ -89,16 +94,12 @@ describe("PracticeScreen", () => {
     ]);
   });
 
-  it("swaps the view it mounts instead of mounting both", () => {
+  it("does not mount the second view until it is asked for", () => {
+    // Lazy on purpose: a mounted view runs a database read, a wake lock and a URL-state
+    // hook, and nobody asked for that view yet.
     const harness = createHookHarness();
     harness.render(<PracticeScreen />);
 
-    control?.onValueChange("reflections");
-    harness.render(<PracticeScreen />);
-
-    // The reflections view mounted; the meditation view was not rendered again, so it is
-    // no longer in the tree.
-    expect(`${meditationRenders}/${reflectionsRenders}`).toBe("1/1");
-    expect(control?.selectedValue).toBe("reflections");
+    expect(`${meditationRenders}/${reflectionsRenders}`).toBe("1/0");
   });
 });

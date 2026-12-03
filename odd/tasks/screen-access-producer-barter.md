@@ -16,11 +16,14 @@ tab layout into the screens that actually need a local database.
 
 **S5.** The tab bar keeps at most five destinations, which is Android's limit for the native tab bar, by merging Meditación and Reflexiones into one tab instead of dropping another. The user chose this over removing Settings from the bar, over JS tabs on Android, and over shipping six. Evidence for the constraint: "On Android, there is a limitation of having a maximum of 5 tabs in the tab bar. This restriction comes from the platform's Material Tabs component." (expo-router native tabs docs).
 
+**S6.** There is no unauthenticated shell: a person enters the app only with a validated session, and a shared producer link without one lands on the sign-in form. The user decided: "5 sacar ese modo, ahora solo se pude ingresar ocn ususarios valiados".
+
 ## Tasks
 
 - **T1** (S1) — `SCREEN_ACCESS` replaces `TAB_ACCESS`: one row per authenticated route, `ScreenName` is its key type, `canSeeScreen` replaces `canSeeTab`, every row still decides every role. One guard in the authenticated tree redirects a session that may not see the current route, and a test walks `src/app/**` so a route without a row — or a row without a route — fails. Anonymous routes (sign-in, sign-up, forgot-password, reset-password, verify-email) are listed explicitly and excluded by construction.
 - **T2** (S3) — `producer` joins the catalogue with `PRODUCER_ROLE`, a shared identity, the API seed, the local mirror and the seed tests. Every row of both matrices must decide it, which is the compile-time cost the shape is designed to charge.
 - **T4** (S5) — `practice` becomes one tab holding the two practice views behind a segmented control; `/meditation` and `/reflections` stay live as pushed screens, so seven browser specs and every shared link keep working. `(tabs)/meditation.tsx` and `(tabs)/reflections.tsx` are gone; the tab bar is five destinations for every role that sees the gondola.
+- **T6** (S6) — the `ungated` mode is gone: one root tree, `AppShellMode` is the two session states, `isBarterSimulationTab`/`SimulationTabNotice` and the tab bar's hardcoded `PRODUCER_ROLE` are deleted, and the two specs that described the mode go with it.
 - **T3** (S2, S4) — `barter.tsx` moves into `(tabs)` with its icon and label, its row allows `admin` and `producer`, the two tab layouts stop replacing the whole navigator, and the five screens that use SQLite wrap their content in `RequiresLocalDatabase`.
 
 ## Log
@@ -57,9 +60,24 @@ tab layout into the screens that actually need a local database.
 
 **D13 (the hole the new spec found).** `/meditation` and `/reflections` are files at the root of `app/`, and a root file that no guard names is registered _outside_ every `Stack.Protected` — so a visitor with no session could open both. They are screens of the authenticated tree and had to be named inside the authenticated group; the browser spec written for them failed on exactly that and says so in its own words ("the practice URLs sit behind the session gate like every other screen"). Worth keeping as a rule: a pushed screen added at the root is invisible to the session gate until the layout names it, and nothing in the type system says so.
 
+**D14 (the second pass on the practice merge).** Four things a blind review found, and what they cost:
+
+- a visited view now stays mounted and is hidden instead of unmounted, because `useMeditation` holds a running session in state and the merge was destroying it on every switch — while the session service stayed armed behind a screen that said nothing was running. Lazy, so the second view's hooks still run only once someone asks for it.
+- the pushed screens render no switcher: the address already names one view, and a switcher there let the address keep the other view's parameters. **Not covered by a test**: the harness keeps one instance per component and does not re-render with new props, and the browser cannot tell the pushed screen's control from the tab's, because the tab stays mounted underneath. Verified by reading, flagged for the reviewer.
+- the pushed screens no longer pay the status-bar inset: they sit under a native header that already accounts for it.
+- the root stack was going to be anchored on `(tabs)` so a cold deep link to `/meditation` would land on top of the tabs with somewhere to go back to. **Reverted after measuring it**: anchoring mounts the practice tab beneath the pushed screen, so `/meditation` rendered two copies of the same view and the browser suite failed with `strict mode violation: resolved to 2 elements`. The cold-start dead end is therefore still open, and it now belongs to the shareable-link decision (below) rather than to an anchor.
+  Also in this pass: the two trade screens stopped contradicting the gondola row (they were open to `user`), `forgot-password` moved out of the link routes (it is registered inside the visitor branch, so a session cannot be on it), the dynamic-segment check now looks at the row's last segment instead of the whole row, and the database wrapper was deleted with the tree it guarded.
+
+**D15 (what the browser cannot prove).** The session survival is pinned structurally — one render pass renders both views — but not end-to-end: starting a meditation and switching away is not observable through the web suite without depending on the session engine's timing. Stated rather than faked.
+
+**D17 (the open question that replaced the anchor).** How a link to a reflection or a reading should work on web and native. The constraint that decides it: meditation readings and the reflection programme are curated (server-side) and therefore shareable; a person's own answer lives in the device database and cannot be opened elsewhere. `app.json` declares only the `myself` scheme, so an `https` link always opens the web app until universal links (AASA + assetlinks) exist. Three shapes were evaluated — dedicated content routes (`/reading/[id]`), the current practice addresses, or one URL for the whole tab — and the first is the recommended one. No code was written for it.
+
+**D16 (flakiness, bisected).** While validating this pass, `e2e/practice-tab.spec.ts` failed on different tests in different runs, including on the previous commit with the working tree stashed, with `[MobileErrorHandler] Error: Error finalizing statement` from the SQLite web worker. It is the OPFS single-tab limitation this repository already documents, not a deterministic defect in this change; the last run of that spec was green 4/4 and the full suite is run before committing.
+
 - **Completion & Delivery**:
   - T1 (`56b55fa`): `SCREEN_ACCESS` (one row per authenticated route), `canSeeScreen`, the single route guard, the structural route-tree test and the tab gate.
   - T2 (`5ff3fba`): `producer` in `ROLES`, its shared identity, the AppConfig credential binding documented in `.dev.vars.example`, and the extended seed tests.
+  - T6: no unauthenticated shell; the producer parameter selects a producer, never an entry.
   - T4: `practice` tab, the two views extracted from the route files, `/meditation` and `/reflections` kept as pushed screens, four tests for the composer.
   - T3 (`b9b88d8`): barter as a tab restricted to `admin` and `producer`, `RequiresLocalDatabase` around the five SQLite screens, the tab layouts no longer replacing the navigator, and the Home card gated on the same question.
   - Verified with `make check` on each slice. Native RDD review unavailable: the provider still stops at `managed_assets_outdated`.

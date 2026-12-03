@@ -21,7 +21,7 @@ export default function MeditationRoute() {
   return (
     <>
       <Stack.Screen options={{ title: "Meditación" }} />
-      <PracticeScreen initialView="meditation" />
+      <PracticeScreen initialView="meditation" variant="pushed" />
     </>
   );
 }
