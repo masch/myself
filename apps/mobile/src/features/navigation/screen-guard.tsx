@@ -1,7 +1,9 @@
 import { SCREEN_ACCESS } from "@myself/shared";
 import { useRouter, useSegments, type Href } from "expo-router";
 import { useEffect } from "react";
+import { StyleSheet, View } from "react-native";
 import { useSession } from "@/context/session-context";
+import { NoTabAccessNotice } from "./no-tab-access-notice";
 import { decideScreenAccess, screenHref } from "./screen-access";
 
 /**
@@ -13,9 +15,10 @@ import { decideScreenAccess, screenHref } from "./screen-access";
  * (which would lose the navigator's state and drop the very screen the redirect needs).
  *
  * A refused route is replaced, not pushed: the refused screen is not somewhere to come back
- * to. `unreachable` is deliberately silent — there is no screen to send the session to, and a
- * redirect to its own route would loop; the tab bar already explains a role that may see
- * nothing (`NoTabAccessNotice`).
+ * to. `unreachable` — a session whose role no row allows — cannot be redirected anywhere
+ * without looping, so it is covered instead: the notice takes the screen, because a pushed
+ * route (the inbox, a trade) would otherwise stay on display with its controls. The tab bar
+ * shows the same notice in its own branch; this one reaches the screens the tab bar cannot.
  */
 export function ScreenAccessGuard() {
   const segments = useSegments();
@@ -39,5 +42,23 @@ export function ScreenAccessGuard() {
     router.replace(screenHref(redirectTo) as Href);
   }, [redirectTo, router]);
 
+  if (decision.kind === "unreachable") {
+    return (
+      <View style={styles.denied} testID="screen-access-denied">
+        <NoTabAccessNotice />
+      </View>
+    );
+  }
+
   return null;
 }
+
+const styles = StyleSheet.create({
+  denied: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+});

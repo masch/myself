@@ -353,7 +353,8 @@ export function ProducerHeaderSwitcher({
         {canCopyLink && (
           <ThemedText variant="caption1" style={styles.selectorCount}>
             Copiá el link de un productor y compartilo: quien lo abra opera como
-            esa contraparte, con su propia cuenta.
+            esa contraparte, con su propia cuenta. Las propuestas viven en este
+            navegador — el link cambia quién sos, no lo que ves.
           </ThemedText>
         )}
 
