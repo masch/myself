@@ -1,0 +1,20 @@
+# Copy this file to `cloudflare.local.mk` (git-ignored) and fill in this project's values.
+#
+#   cp cloudflare.local.mk.example cloudflare.local.mk
+#
+# `make` includes `cloudflare.local.mk` and exports both variables, so every target — deploy,
+# secret, tail — talks to this project's account whatever the shell exported and whoever
+# `wrangler login` happens to hold. Two checkouts on one machine can belong to two different
+# Cloudflare accounts; without this file they fight over that single login.
+#
+# Fill these only when more than one Cloudflare account is reachable from your credentials.
+# With a single-account token `wrangler` resolves the account itself, and the variable is
+# redundant rather than wrong.
+
+# The token decides which account a command MAY touch.
+# Dashboard → My Profile → API Tokens → "Edit Cloudflare Workers", scoped to this account.
+CLOUDFLARE_API_TOKEN=
+
+# The account id decides which account it ASKS FOR.
+# `cd apps/api && bunx wrangler whoami` prints it for the token above.
+CLOUDFLARE_ACCOUNT_ID=
