@@ -443,6 +443,18 @@ api-db-shell-local: ## Open interactive SQL shell to local SQLite database
 		echo "ERROR: Neither sqlite3 nor turso CLI found on PATH"; exit 1; \
 	fi
 
+.PHONY: stg-api-db-sql
+stg-api-db-sql: ## Run one statement against the staging Turso database: make stg-api-db-sql SQL="select 1"
+	@test -n "$(SQL)" || { echo 'usage: SQL="select 1" make stg-api-db-sql'; exit 2; }
+	@if ! command -v turso >/dev/null 2>&1; then echo "ERROR: turso CLI not found. Run: curl -sSfL https://get.tur.so/install.sh | bash"; exit 1; fi
+	XDG_CONFIG_HOME= turso db shell $(TURSO_DB_STAGING) "$(SQL)"
+
+.PHONY: prd-api-db-sql
+prd-api-db-sql: ## Run one statement against the production Turso database: make prd-api-db-sql SQL="select 1"
+	@test -n "$(SQL)" || { echo 'usage: SQL="select 1" make prd-api-db-sql'; exit 2; }
+	@if ! command -v turso >/dev/null 2>&1; then echo "ERROR: turso CLI not found. Run: curl -sSfL https://get.tur.so/install.sh | bash"; exit 1; fi
+	XDG_CONFIG_HOME= turso db shell $(TURSO_DB_PRODUCTION) "$(SQL)"
+
 .PHONY: stg-api-db-shell
 stg-api-db-shell: ## Open interactive Turso shell to staging database
 	@if ! command -v turso >/dev/null 2>&1; then echo "ERROR: turso CLI not found. Run: curl -sSfL https://get.tur.so/install.sh | bash"; exit 1; fi
