@@ -159,7 +159,7 @@ jobs:
           ENVIRONMENT: staging
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' }}
         run: make api-db-migrate-remote
 
       - name: Seed Staging Database
@@ -167,7 +167,7 @@ jobs:
           ENVIRONMENT: staging
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' }}
         run: make api-db-seed-remote
 
       - name: Deploy Staging to Cloudflare Workers
@@ -293,7 +293,7 @@ jobs:
           ENVIRONMENT: production
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' }}
         run: make api-db-migrate-remote
 
       - name: Seed Production Database
@@ -301,7 +301,7 @@ jobs:
           ENVIRONMENT: production
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' && env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ env.TURSO_DATABASE_URL != '' && env.TURSO_AUTH_TOKEN != '' }}
         run: make api-db-seed-remote
 
       - name: Deploy to Cloudflare Workers
