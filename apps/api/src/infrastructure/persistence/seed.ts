@@ -30,7 +30,14 @@ import {
   isLocalDatabase,
   type DbClient,
 } from "./client";
-import { AppConfig } from "../../config";
+import {
+  getProcessEnv,
+  resolveAdminUserPassword,
+  resolveDatabaseConfig,
+  resolveProducerUserPassword,
+  type DatabaseConfig,
+} from "../../config";
+import type { ApiBindings } from "../../types";
 
 /**
  * Demo credential for the seeded demo account (D4). Development and staging only:
@@ -249,7 +256,40 @@ export async function seedDatabase(
   }
 }
 
-export async function seedFromConfig(config: AppConfig): Promise<void> {
+/**
+ * The configuration the seed actually reads — not the application's.
+ *
+ * A database job hashes the seed credentials and writes rows. It signs no session, serves
+ * no browser origin and sends no mail, so none of the application's own refusals apply to
+ * it. Narrowing the input here is what lets CI seed a deployed database with the database
+ * credential alone: `AppConfig` refuses staging and production without `AUTH_SECRET`,
+ * which would keep the seed from ever running where it is needed.
+ */
+export interface SeedConfig {
+  readonly database: DatabaseConfig;
+  readonly adminUserPassword?: string;
+  readonly producerUserPassword?: string;
+}
+
+/**
+ * Resolves a {@link SeedConfig} from the same bindings `AppConfig` reads, leaving out
+ * every concern the seed does not have. `AppConfig` still satisfies the result
+ * structurally, so a caller holding one can keep handing it over unchanged.
+ */
+export function seedConfigFromBindings(
+  bindings: Partial<ApiBindings> = getProcessEnv(),
+): SeedConfig {
+  return {
+    database: resolveDatabaseConfig(
+      bindings.TURSO_DATABASE_URL,
+      bindings.TURSO_AUTH_TOKEN,
+    ),
+    adminUserPassword: resolveAdminUserPassword(bindings),
+    producerUserPassword: resolveProducerUserPassword(bindings),
+  };
+}
+
+export async function seedFromConfig(config: SeedConfig): Promise<void> {
   const { url, authToken } = config.database;
   const normalizedUrl = url === "memory" ? IN_MEMORY_DB : url;
   const db = createDb({ url: normalizedUrl, authToken });
@@ -267,7 +307,7 @@ export async function seedFromConfig(config: AppConfig): Promise<void> {
 }
 
 if (import.meta.main) {
-  const config = AppConfig.from();
+  const config = seedConfigFromBindings();
   console.log(`Seeding database at ${config.database.url}...`);
   await seedFromConfig(config);
   console.log("Database seeded successfully!");

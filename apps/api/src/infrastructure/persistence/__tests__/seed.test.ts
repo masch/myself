@@ -17,7 +17,11 @@ import {
   user,
 } from "@myself/shared";
 import { createTestDatabase } from "../test-db";
-import { DEMO_USER_PASSWORD, seedFromConfig } from "../seed";
+import {
+  DEMO_USER_PASSWORD,
+  seedConfigFromBindings,
+  seedFromConfig,
+} from "../seed";
 import { createDb } from "../client";
 import { AppConfig } from "../../../config";
 
@@ -459,6 +463,35 @@ describe("server producer identity seed (S3, R1-001)", () => {
       ).toBe(false);
     } finally {
       process.env.ENVIRONMENT = original;
+    }
+  });
+
+  it("seeds a deployed environment from the database credential alone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "myself-seed-cd-"));
+    const url = `file:${join(dir, "seed.db")}`;
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      // This is exactly what CD hands the seed: ENVIRONMENT and the Turso credential.
+      // The seed hashes passwords and writes rows — it signs no session — so it must not
+      // demand AUTH_SECRET the way the application's own configuration does. Otherwise a
+      // deployed database can never be seeded by CI at all.
+      const config = seedConfigFromBindings({
+        ENVIRONMENT: "staging",
+        TURSO_DATABASE_URL: url,
+        TURSO_AUTH_TOKEN: "cd-token",
+      });
+      await seedFromConfig(config);
+
+      const db = createDb({ url });
+      const [demoUser] = await db
+        .select()
+        .from(user)
+        .where(eq(user.id, DEMO_USER_ID));
+      expect(demoUser.email).toBe(DEMO_USER_EMAIL);
+    } finally {
+      console.warn = originalWarn;
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
