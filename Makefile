@@ -410,9 +410,19 @@ api-db-migrate-remote: ## Apply Drizzle migrations to remote database
 	fi
 
 .PHONY: stg-api-db-seed
-stg-api-db-seed: ## Seed the staging database, asking for the seed passwords instead of taking them on the command line
-	@test -n "$${TURSO_DATABASE_URL:-}" -a -n "$${TURSO_AUTH_TOKEN:-}" || { echo "ERROR: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to the staging database; this target never falls back to a local file"; exit 2; }
+stg-api-db-seed: ## Seed the staging database; credentials from the environment, or read from the turso CLI
 	@admin="$${ADMIN_USER_PASSWORD:-}"; producer="$${PRODUCER_USER_PASSWORD:-}"; \
+	if [ -z "$${TURSO_DATABASE_URL:-}" ] || [ -z "$${TURSO_AUTH_TOKEN:-}" ]; then \
+		if command -v turso >/dev/null 2>&1; then \
+			echo "reading the $(TURSO_DB_STAGING) credentials from the turso CLI"; \
+			TURSO_DATABASE_URL="$$(XDG_CONFIG_HOME= turso db show $(TURSO_DB_STAGING) --url)" || exit 2; \
+			TURSO_AUTH_TOKEN="$$(XDG_CONFIG_HOME= turso db tokens create $(TURSO_DB_STAGING))" || exit 2; \
+		else \
+			echo "ERROR: no Turso credentials in the environment and no turso CLI on PATH"; exit 2; \
+		fi; \
+	fi; \
+	case "$${TURSO_DATABASE_URL}" in libsql://*|https://*) ;; *) echo "ERROR: no usable database URL for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2;; esac; \
+	if [ -z "$${TURSO_AUTH_TOKEN}" ]; then echo "ERROR: no database token for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2; fi; \
 	if [ -z "$$admin" ]; then read -rsp "ADMIN_USER_PASSWORD (enter to skip): " admin || true; echo; fi; \
 	if [ -z "$$producer" ]; then read -rsp "PRODUCER_USER_PASSWORD (enter to skip): " producer || true; echo; fi; \
 	echo "seeding ENVIRONMENT=staging, database $(TURSO_DB_STAGING)"; \
@@ -424,9 +434,19 @@ stg-api-db-seed: ## Seed the staging database, asking for the seed passwords ins
 api-db-seed-staging: stg-api-db-seed ## Alias for stg-api-db-seed
 
 .PHONY: prd-api-db-seed
-prd-api-db-seed: ## Seed the production database, asking for the seed passwords instead of taking them on the command line
-	@test -n "$${TURSO_DATABASE_URL:-}" -a -n "$${TURSO_AUTH_TOKEN:-}" || { echo "ERROR: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to the production database; this target never falls back to a local file"; exit 2; }
+prd-api-db-seed: ## Seed the production database; credentials from the environment, or read from the turso CLI
 	@admin="$${ADMIN_USER_PASSWORD:-}"; producer="$${PRODUCER_USER_PASSWORD:-}"; \
+	if [ -z "$${TURSO_DATABASE_URL:-}" ] || [ -z "$${TURSO_AUTH_TOKEN:-}" ]; then \
+		if command -v turso >/dev/null 2>&1; then \
+			echo "reading the $(TURSO_DB_PRODUCTION) credentials from the turso CLI"; \
+			TURSO_DATABASE_URL="$$(XDG_CONFIG_HOME= turso db show $(TURSO_DB_PRODUCTION) --url)" || exit 2; \
+			TURSO_AUTH_TOKEN="$$(XDG_CONFIG_HOME= turso db tokens create $(TURSO_DB_PRODUCTION))" || exit 2; \
+		else \
+			echo "ERROR: no Turso credentials in the environment and no turso CLI on PATH"; exit 2; \
+		fi; \
+	fi; \
+	case "$${TURSO_DATABASE_URL}" in libsql://*|https://*) ;; *) echo "ERROR: no usable database URL for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2;; esac; \
+	if [ -z "$${TURSO_AUTH_TOKEN}" ]; then echo "ERROR: no database token for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2; fi; \
 	if [ -z "$$admin" ]; then read -rsp "ADMIN_USER_PASSWORD (enter to skip): " admin || true; echo; fi; \
 	if [ -z "$$producer" ]; then read -rsp "PRODUCER_USER_PASSWORD (enter to skip): " producer || true; echo; fi; \
 	echo "seeding ENVIRONMENT=production, database $(TURSO_DB_PRODUCTION)"; \
