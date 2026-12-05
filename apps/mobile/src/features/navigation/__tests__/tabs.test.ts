@@ -91,10 +91,11 @@ describe("visibleTabs", () => {
     }
   });
 
-  it("hides barter from a role that may not trade, and nothing else", () => {
-    // Barter is the first restricted row: the ordinary role does not get the gondola, and
-    // the two roles that trade get the whole catalogue. This is the statement the matrix
-    // makes, applied by the catalogue, in catalogue order.
+  it("hides barter from the ordinary role, and all but two tabs from the producer", () => {
+    // Barter is the first restricted row, and the request pins both sides of it: the ordinary
+    // role gets every tab but the gondola, the producer gets the gondola and settings — the
+    // only surface where a session can be ended — and the admin gets the whole catalogue.
+    // This is the statement the matrix makes, applied by the catalogue, in catalogue order.
     const names = (role: string | null) =>
       visibleTabs(role).map((tab) => tab.name);
     const catalogue = TABS.map((tab) => tab.name);
@@ -103,6 +104,6 @@ describe("visibleTabs", () => {
       catalogue.filter((name) => name !== "barter"),
     );
     expect(names(ADMIN_ROLE)).toEqual(catalogue);
-    expect(names(PRODUCER_ROLE)).toEqual(catalogue);
+    expect(names(PRODUCER_ROLE)).toEqual(["barter", "settings"]);
   });
 });

@@ -57,13 +57,22 @@ describe("matrices", () => {
     }
   });
 
-  it("lets the producer see every screen in this slice", () => {
-    // S3 adds the role; it restricts nothing by itself. Barter is the one screen a later
-    // step narrows, so every row is `producer: true` today and a row that quietly closed
-    // a screen to the new role would be a restriction nobody asked for.
+  it("leaves the producer the gondola, the settings tab and the screens they open", () => {
+    // S3 adds the role, and the request pins what it sees: the gondola and the screens the
+    // gondola opens. Settings is the one exception, and it is a usability one rather than a
+    // trading one: sign-out lives there and nowhere else, so denying it would leave a
+    // producer with no way to end its own session. Every other row denies the producer.
+    const producerSees = new Set<ScreenName>([
+      "barter",
+      "barter-inbox",
+      "barter-trade/[id]",
+      "settings",
+      // Settings opens the showcase, so the row it opens follows the row that opens it.
+      "dev-showcase",
+    ]);
     for (const screen of Object.keys(SCREEN_ACCESS) as ScreenName[]) {
       expect(`${screen}:${canSeeScreen(PRODUCER_ROLE, screen)}`).toBe(
-        `${screen}:true`,
+        `${screen}:${producerSees.has(screen)}`,
       );
     }
   });
@@ -136,10 +145,20 @@ describe("canSeeScreen — navigation", () => {
     }
   });
 
-  it("restricts barter to the roles that trade", () => {
-    // Barter became a tab and the first restricted row of the matrix (S2, S4): a producer
-    // owns the trading surface and an admin can see it; the ordinary role may not. The row
-    // is the whole restriction — nothing in the navigation layer repeats it.
+  it("lets the admin see every screen, gondola included", () => {
+    // The request's other half, asserted literally rather than through a generic loop: the
+    // admin is the one role whose row is `true` everywhere, and a row that quietly closed
+    // would make the gondola unreachable by everyone.
+    const screens = Object.keys(SCREEN_ACCESS) as ScreenName[];
+    expect(screens.filter((s) => !canSeeScreen(ADMIN_ROLE, s))).toEqual([]);
+    expect("barter" in SCREEN_ACCESS).toBe(true);
+  });
+
+  it("restricts barter to the admin and the producer", () => {
+    // Barter became a tab and the first restricted row of the matrix (S2, S4). The gondola is
+    // the trading surface: the producer owns it and the admin may look, while the ordinary
+    // role sees every other tab and not this one. The row is the whole restriction — nothing
+    // in the navigation layer repeats it.
     expect(canSeeScreen(USER_ROLE, "barter")).toBe(false);
     expect(canSeeScreen(ADMIN_ROLE, "barter")).toBe(true);
     expect(canSeeScreen(PRODUCER_ROLE, "barter")).toBe(true);
@@ -153,23 +172,28 @@ describe("canSeeScreen — navigation", () => {
         `${screen}/producer:true`,
       );
     }
-    // A value carrying several roles is judged per role, so a producer that is also an
-    // ordinary user still trades.
+    // A value carrying several roles is judged per role and any held role wins, so a user
+    // that is also an admin still opens the gondola — the admin row is the reason.
     expect(canSeeScreen(`${USER_ROLE},${PRODUCER_ROLE}`, "barter")).toBe(true);
+    expect(canSeeScreen(`${USER_ROLE},${ADMIN_ROLE}`, "barter")).toBe(true);
   });
 
-  it("lets every role see the practice tab, and keeps the two URLs it holds reachable", () => {
+  it("lets every role but the producer see the practice tab, and keeps the two URLs it holds reachable", () => {
     // A native tab bar holds five tabs, so the two practice screens became one tab (T4).
-    // The tab is a row like any other — every role practices — and the two URLs are still
-    // rows of their own, because they are still deep links that open the same content.
+    // The tab is a row like any other — every role but the producer practices, since the
+    // producer's rows are the gondola's — and the two URLs are still rows of their own,
+    // because they are still deep links that open the same content.
     expect(SCREEN_ACCESS.practice).toEqual({
       user: true,
       admin: true,
-      producer: true,
+      producer: false,
     });
     for (const screen of ["meditation", "reflections"] as const) {
-      expect(`${screen}:${canSeeScreen(USER_ROLE, screen)}`).toBe(
-        `${screen}:true`,
+      expect(`${screen}/user:${canSeeScreen(USER_ROLE, screen)}`).toBe(
+        `${screen}/user:true`,
+      );
+      expect(`${screen}/producer:${canSeeScreen(PRODUCER_ROLE, screen)}`).toBe(
+        `${screen}/producer:false`,
       );
     }
   });

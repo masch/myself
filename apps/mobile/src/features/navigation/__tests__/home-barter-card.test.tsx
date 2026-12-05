@@ -7,10 +7,11 @@ import { createHookHarness } from "@/context/__tests__/hook-harness";
  * The gondola card on the home screen (S2, T3).
  *
  * Barter became a tab restricted to `admin` and `producer`, so the home screen's
- * "Abrir Góndola de Trueque" card is a link to a screen the guard now refuses: an ordinary
- * session pressed it and was bounced straight back to `/`. The card therefore asks the same
- * question the guard asks — `canSeeScreen(role, "barter")` — instead of assuming the
- * destination exists for everyone.
+ * "Abrir Góndola de Trueque" card is a link to a screen the guard refuses the ordinary role: a
+ * `user` session pressed it and was bounced straight back to `/`. The card therefore asks the
+ * same question the guard asks — `canSeeScreen(role, "barter")` — instead of assuming the
+ * destination exists for everyone. The producer answers yes to that question and never gets
+ * to ask it from this screen, because Home is not one of its rows.
  *
  * The card is asserted through the button it renders, because that button exists only
  * inside it: a case that asserted "the home screen still renders" would pass either way.
@@ -71,8 +72,10 @@ describe("the gondola card on the home screen", () => {
     expect(showsGondolaCard(USER_ROLE)).toBe(false);
   });
 
-  it("is shown to the two roles that may open the gondola", () => {
+  it("is shown to both roles that may open the gondola", () => {
     // The same matrix answer as the tab bar's and the guard's: barter's row, nothing else.
+    // The producer reaches the gondola as its only tab, so this card is not how it gets
+    // there — the row is still the one answer, and this screen is not one of its rows.
     expect(showsGondolaCard(ADMIN_ROLE)).toBe(true);
     expect(showsGondolaCard(PRODUCER_ROLE)).toBe(true);
   });

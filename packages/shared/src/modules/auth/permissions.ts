@@ -92,17 +92,23 @@ export function can(
  */
 export const SCREEN_ACCESS = {
   // The tab group, in the order the tab bar renders it.
-  index: { user: true, admin: true, producer: true },
-  // The trading surface, and the first restricted row of this matrix: a producer answers
-  // trades and an admin may look, while the ordinary role is not a party to either side.
-  // `producer` is not a second admin — `curateContent` stays admin-only, so the two roles
-  // are not a hierarchy.
+  // The producer trades: its rows are the gondola and settings, and a refusal on any other tab
+  // falls back to the gondola (declaration order) rather than to `/`.
+  index: { user: true, admin: true, producer: false },
+  // The trading surface, and the first restricted row of this matrix: the producer owns it
+  // and the admin may look, while the ordinary role is not a party to either side. `producer`
+  // is not a second admin — `curateContent` stays admin-only and every other tab denies the
+  // producer, so the two roles are not a hierarchy.
   barter: { user: false, admin: true, producer: true },
   // One tab, two views (T4). A native tab bar holds five tabs on Android, so the two
   // practice screens share one tab and a segmented control picks between them. Every role
-  // practices: the tab itself is not what any row restricts.
-  practice: { user: true, admin: true, producer: true },
-  readings: { user: true, admin: true, producer: true },
+  // but the producer practices: its rows are the gondola's and settings, and this tab is not
+  // one of them.
+  practice: { user: true, admin: true, producer: false },
+  readings: { user: true, admin: true, producer: false },
+  // Settings is the producer's one tab beside the gondola, and not for its preferences: it is
+  // the only surface that ends a session, and a producer with no way out would be a role the
+  // app traps. The showcase follows it, for the same reason the gondola's screens do.
   settings: { user: true, admin: true, producer: true },
   // Screens pushed on top of the tab bar.
   // The gondola denies the ordinary role, so the screens the gondola opens deny it too: a
@@ -113,10 +119,10 @@ export const SCREEN_ACCESS = {
   // The two views of the practice tab, kept as their own rows because their URLs still
   // exist: `/meditation` and `/reflections` are deep links, and each one opens the shared
   // practice screen with its view preselected. They are pushed screens now, not tabs.
-  meditation: { user: true, admin: true, producer: true },
-  reflections: { user: true, admin: true, producer: true },
-  modal: { user: true, admin: true, producer: true },
-  "reading-modal": { user: true, admin: true, producer: true },
+  meditation: { user: true, admin: true, producer: false },
+  reflections: { user: true, admin: true, producer: false },
+  modal: { user: true, admin: true, producer: false },
+  "reading-modal": { user: true, admin: true, producer: false },
 } as const satisfies RoleMatrix;
 
 export type ScreenName = keyof typeof SCREEN_ACCESS;
