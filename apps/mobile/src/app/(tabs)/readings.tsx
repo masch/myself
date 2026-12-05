@@ -23,7 +23,7 @@ import { confirmDelete } from "@/features/readings/confirm-delete";
 import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
 import { appErrorHandler } from "@/infrastructure/errors/mobile-error-handler";
 
-export default function ReadingsScreen() {
+function ReadingsScreen() {
   // Curated-content writes need the `curateContent` capability (S6, S20); a session
   // without it gets the catalog read-only instead of buttons the API would answer 403.
   const { user } = useSession();
@@ -269,3 +269,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
 });
+
+/**
+ * The tab's route: this screen reads readings from the local database.
+ *
+ * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
+ * is no tree left that could render it without a database (T5).
+ */
+export default function ReadingsRoute() {
+  return <ReadingsScreen />;
+}

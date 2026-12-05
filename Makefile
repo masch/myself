@@ -12,6 +12,28 @@ API_DIR          := apps/api
 MOBILE_DIR       := apps/mobile
 SHARED_DIR       := packages/shared
 
+# ── Cloudflare credentials for this repository ──
+#
+# Two checkouts on one machine can belong to two different Cloudflare accounts, and
+# `wrangler login` is per machine: whichever account it happens to hold is the one an
+# unconfigured command talks to. This makes the choice per repository instead.
+#
+# Put this project's values in `cloudflare.local.mk` at the repository root — git-ignored
+# (see `.gitignore`) — and every target below uses them, whatever the shell exported and
+# whoever is logged in:
+#
+#   CLOUDFLARE_API_TOKEN=…
+#   CLOUDFLARE_ACCOUNT_ID=…
+#
+# The token decides which account a command may touch; CLOUDFLARE_ACCOUNT_ID decides which
+# one it asks for. Pinning both is what stops two projects from fighting over one login.
+#
+# To create the token: Cloudflare dashboard → My Profile → API Tokens → "Edit Cloudflare
+# Workers" template, scoped to this project's account only.
+-include cloudflare.local.mk
+export CLOUDFLARE_API_TOKEN
+export CLOUDFLARE_ACCOUNT_ID
+
 # ── Tool Pins ─────────────────────────────────
 
 # expo-doctor is deliberately version-pinned. The targets below resolve it through
@@ -265,6 +287,11 @@ mobile-expo-whoami: ## Show current Expo CLI authenticated user
 
 EAS_CLI_VERSION    ?= 20.1.0
 API_STAGING_URL    ?= https://myself-api-staging.impenetrable-connect.workers.dev
+# The origin the web is served from, which is what the API has to accept: a deployed API
+# without it in CORS_ALLOWED_ORIGINS answers 403 to every browser request, and the bundle
+# check below needs it too. Declared next to the API URLs because the pair must agree.
+WEB_STAGING_URL    ?= https://myself--staging.expo.app
+WEB_PRODUCTION_URL ?=
 API_PRODUCTION_URL ?= https://myself-api.impenetrable-connect.workers.dev
 
 .PHONY: mobile-eas-whoami
@@ -387,6 +414,54 @@ api-db-migrate-remote: ## Apply Drizzle migrations to remote database
 		exit 1; \
 	fi
 
+.PHONY: stg-api-db-seed
+stg-api-db-seed: ## Seed the staging database; credentials from the environment, or read from the turso CLI
+	@admin="$${ADMIN_USER_PASSWORD:-}"; producer="$${PRODUCER_USER_PASSWORD:-}"; \
+	if [ -z "$${TURSO_DATABASE_URL:-}" ] || [ -z "$${TURSO_AUTH_TOKEN:-}" ]; then \
+		if command -v turso >/dev/null 2>&1; then \
+			echo "reading the $(TURSO_DB_STAGING) credentials from the turso CLI"; \
+			TURSO_DATABASE_URL="$$(XDG_CONFIG_HOME= turso db show $(TURSO_DB_STAGING) --url)" || exit 2; \
+			TURSO_AUTH_TOKEN="$$(XDG_CONFIG_HOME= turso db tokens create $(TURSO_DB_STAGING))" || exit 2; \
+		else \
+			echo "ERROR: no Turso credentials in the environment and no turso CLI on PATH"; exit 2; \
+		fi; \
+	fi; \
+	case "$${TURSO_DATABASE_URL}" in libsql://*|https://*) ;; *) echo "ERROR: no usable database URL for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2;; esac; \
+	if [ -z "$${TURSO_AUTH_TOKEN}" ]; then echo "ERROR: no database token for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2; fi; \
+	if [ -z "$$admin" ]; then read -rsp "ADMIN_USER_PASSWORD (enter to skip): " admin || true; echo; fi; \
+	if [ -z "$$producer" ]; then read -rsp "PRODUCER_USER_PASSWORD (enter to skip): " producer || true; echo; fi; \
+	echo "seeding ENVIRONMENT=staging, database $(TURSO_DB_STAGING)"; \
+	ENVIRONMENT=staging TURSO_DATABASE_URL="$$TURSO_DATABASE_URL" TURSO_AUTH_TOKEN="$$TURSO_AUTH_TOKEN" \
+		ADMIN_USER_PASSWORD="$$admin" PRODUCER_USER_PASSWORD="$$producer" \
+		$(MAKE) -s api-db-seed-remote
+
+.PHONY: api-db-seed-staging
+api-db-seed-staging: stg-api-db-seed ## Alias for stg-api-db-seed
+
+.PHONY: prd-api-db-seed
+prd-api-db-seed: ## Seed the production database; credentials from the environment, or read from the turso CLI
+	@admin="$${ADMIN_USER_PASSWORD:-}"; producer="$${PRODUCER_USER_PASSWORD:-}"; \
+	if [ -z "$${TURSO_DATABASE_URL:-}" ] || [ -z "$${TURSO_AUTH_TOKEN:-}" ]; then \
+		if command -v turso >/dev/null 2>&1; then \
+			echo "reading the $(TURSO_DB_PRODUCTION) credentials from the turso CLI"; \
+			TURSO_DATABASE_URL="$$(XDG_CONFIG_HOME= turso db show $(TURSO_DB_PRODUCTION) --url)" || exit 2; \
+			TURSO_AUTH_TOKEN="$$(XDG_CONFIG_HOME= turso db tokens create $(TURSO_DB_PRODUCTION))" || exit 2; \
+		else \
+			echo "ERROR: no Turso credentials in the environment and no turso CLI on PATH"; exit 2; \
+		fi; \
+	fi; \
+	case "$${TURSO_DATABASE_URL}" in libsql://*|https://*) ;; *) echo "ERROR: no usable database URL for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2;; esac; \
+	if [ -z "$${TURSO_AUTH_TOKEN}" ]; then echo "ERROR: no database token for this environment — run 'turso auth login', or export TURSO_DATABASE_URL and TURSO_AUTH_TOKEN"; exit 2; fi; \
+	if [ -z "$$admin" ]; then read -rsp "ADMIN_USER_PASSWORD (enter to skip): " admin || true; echo; fi; \
+	if [ -z "$$producer" ]; then read -rsp "PRODUCER_USER_PASSWORD (enter to skip): " producer || true; echo; fi; \
+	echo "seeding ENVIRONMENT=production, database $(TURSO_DB_PRODUCTION)"; \
+	ENVIRONMENT=production TURSO_DATABASE_URL="$$TURSO_DATABASE_URL" TURSO_AUTH_TOKEN="$$TURSO_AUTH_TOKEN" \
+		ADMIN_USER_PASSWORD="$$admin" PRODUCER_USER_PASSWORD="$$producer" \
+		$(MAKE) -s api-db-seed-remote
+
+.PHONY: api-db-seed-production
+api-db-seed-production: prd-api-db-seed ## Alias for prd-api-db-seed
+
 .PHONY: api-db-seed-remote
 api-db-seed-remote: ## Seed default data in remote Turso database (idempotent)
 	@url="$${TURSO_DATABASE_URL:-}"; token="$${TURSO_AUTH_TOKEN:-}"; \
@@ -421,6 +496,18 @@ api-db-shell-local: ## Open interactive SQL shell to local SQLite database
 		echo "ERROR: Neither sqlite3 nor turso CLI found on PATH"; exit 1; \
 	fi
 
+.PHONY: stg-api-db-sql
+stg-api-db-sql: ## Run one statement against the staging Turso database: make stg-api-db-sql SQL="select 1"
+	@test -n "$(SQL)" || { echo 'usage: SQL="select 1" make stg-api-db-sql'; exit 2; }
+	@if ! command -v turso >/dev/null 2>&1; then echo "ERROR: turso CLI not found. Run: curl -sSfL https://get.tur.so/install.sh | bash"; exit 1; fi
+	XDG_CONFIG_HOME= turso db shell $(TURSO_DB_STAGING) "$(SQL)"
+
+.PHONY: prd-api-db-sql
+prd-api-db-sql: ## Run one statement against the production Turso database: make prd-api-db-sql SQL="select 1"
+	@test -n "$(SQL)" || { echo 'usage: SQL="select 1" make prd-api-db-sql'; exit 2; }
+	@if ! command -v turso >/dev/null 2>&1; then echo "ERROR: turso CLI not found. Run: curl -sSfL https://get.tur.so/install.sh | bash"; exit 1; fi
+	XDG_CONFIG_HOME= turso db shell $(TURSO_DB_PRODUCTION) "$(SQL)"
+
 .PHONY: stg-api-db-shell
 stg-api-db-shell: ## Open interactive Turso shell to staging database
 	@if ! command -v turso >/dev/null 2>&1; then echo "ERROR: turso CLI not found. Run: curl -sSfL https://get.tur.so/install.sh | bash"; exit 1; fi
@@ -438,6 +525,24 @@ prd-api-db-shell: ## Open interactive Turso shell to production database
 api-db-shell-production: prd-api-db-shell ## Alias for prd-api-db-shell
 
 
+.PHONY: print-api-staging-url
+print-api-staging-url: ## Print the deployed staging API URL (CI health checks)
+	@echo $(API_STAGING_URL)
+
+.PHONY: print-web-staging-url
+print-web-staging-url: ## Print the staging web URL (CI checks)
+	@test -n "$(WEB_STAGING_URL)" || { echo "ERROR: WEB_STAGING_URL is not set"; exit 2; }
+	@echo $(WEB_STAGING_URL)
+
+.PHONY: print-web-production-url
+print-web-production-url: ## Print the production web URL (CI checks)
+	@test -n "$(WEB_PRODUCTION_URL)" || { echo "ERROR: WEB_PRODUCTION_URL is not set — declare the production web origin before deploying there"; exit 2; }
+	@echo $(WEB_PRODUCTION_URL)
+
+.PHONY: print-api-production-url
+print-api-production-url: ## Print the deployed production API URL (CI health checks)
+	@echo $(API_PRODUCTION_URL)
+
 .PHONY: prd-api-deploy
 prd-api-deploy: ## Deploy API to Cloudflare Workers (production)
 	cd $(API_DIR) && bun run deploy
@@ -445,6 +550,34 @@ prd-api-deploy: ## Deploy API to Cloudflare Workers (production)
 .PHONY: stg-api-deploy
 stg-api-deploy: ## Deploy API to Cloudflare Workers (staging)
 	cd $(API_DIR) && bun run deploy:staging
+
+.PHONY: cf-env
+cf-env: ## Show which Cloudflare credentials make will use, without printing the token
+	@echo "token:        $$(if [ -n "$${CLOUDFLARE_API_TOKEN:-}" ]; then echo "set, $${#CLOUDFLARE_API_TOKEN} chars"; else echo "unset — make will fall back to your wrangler login"; fi)"
+	@echo "account id:   $${CLOUDFLARE_ACCOUNT_ID:-unset}"
+	@echo "from:         $$(test -f cloudflare.local.mk && echo cloudflare.local.mk || echo "nowhere — the file does not exist at the repository root")"
+
+.PHONY: cf-whoami
+cf-whoami: ## Ask Cloudflare who make is, with the credentials make actually has
+	cd $(API_DIR) && bunx wrangler whoami
+
+.PHONY: stg-api-secret
+stg-api-secret: ## Set a Worker secret on staging, value read from the environment: make stg-api-secret NAME=AUTH_SECRET
+	@test -n "$(NAME)" || { echo "usage: NAME=<VARIABLE> make stg-api-secret"; exit 2; }
+	@test -n "$${$(NAME):-}" || { echo "ERROR: $(NAME) is empty or unset in this shell"; exit 2; }
+	@printf '%s' "$${$(NAME)}" | (cd $(API_DIR) && bunx wrangler secret put $(NAME) --env staging)
+	@echo "$(NAME) is set on the staging Worker"
+
+.PHONY: prd-api-secret
+prd-api-secret: ## Set a Worker secret on production, value read from the environment: make prd-api-secret NAME=AUTH_SECRET
+	@test -n "$(NAME)" || { echo "usage: NAME=<VARIABLE> make prd-api-secret"; exit 2; }
+	@test -n "$${$(NAME):-}" || { echo "ERROR: $(NAME) is empty or unset in this shell"; exit 2; }
+	@printf '%s' "$${$(NAME)}" | (cd $(API_DIR) && bunx wrangler secret put $(NAME))
+	@echo "$(NAME) is set on the production Worker"
+
+# Only the secrets the Worker reads at runtime belong here: AUTH_SECRET, TURSO_DATABASE_URL,
+# TURSO_AUTH_TOKEN, EMAIL_API_KEY. ADMIN_USER_PASSWORD and PRODUCER_USER_PASSWORD are not
+# Worker secrets — the seed hashes them into the database and the Worker never sees them.
 
 .PHONY: api-typecheck
 api-typecheck: ## Run typecheck for API only

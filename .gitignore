@@ -69,3 +69,4 @@ playwright-report/
 # Secrets & Local builds
 firebase-sa-key*.json
 *.apk
+cloudflare.local.mk

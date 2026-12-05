@@ -1,11 +1,14 @@
-import { test, expect } from "@playwright/test";
+// Signs in as the seeded admin before the test: barter is restricted to `admin` and
+// `producer` (S2), and the producer link no longer opens the app on its own (T5).
+import { test, expect } from "./fixtures";
 
 /**
- * Copying a producer's simulation link.
+ * Copying a producer's link.
  *
- * The two-producer simulation works by opening the barter screen with the
- * producer reference in the URL, so the screen hands that link out per producer
- * instead of making the operator build it by hand.
+ * The link is the barter address with the producer reference in the URL, so the
+ * screen hands it out per producer instead of making the operator build it by hand.
+ * Following it needs a session like any other entry into the app (T5): the URL
+ * selects which producer the gondola operates as, it is not a way in.
  */
 test.describe("E2E barter producer link copy", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });

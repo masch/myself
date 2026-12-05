@@ -17,6 +17,7 @@ import {
   type MeditationViewState,
 } from "@/features/meditation/meditation-view-params";
 import { useUrlViewState } from "@/hooks/use-url-view-state";
+import { ShareReadingButton } from "./share-reading-button";
 import {
   AppButton,
   AppIcon,
@@ -65,11 +66,26 @@ function ScreenAwake() {
   return null;
 }
 
-export default function MeditationScreen() {
+/**
+ * Displays the meditation session: timer, program, gong and reading.
+ *
+ * One of the two views of the practice tab (T4). It is not a route, so it renders no screen
+ * container of its own: `PracticeScreen` owns the safe area, the segmented control and the
+ * database guard, and this view fills what is left of it.
+ */
+function MeditationScreen({ active = true }: { active?: boolean }) {
   // The lock is taken only while a session is running and this screen is the one on
   // top: the tab navigator keeps every tab mounted, so an unconditional hook held a
   // lock for a session the user might not even be looking at.
   const [isScreenFocused, setIsScreenFocused] = useState(true);
+  /**
+   * Whether this view is the one on show inside the practice tab.
+   *
+   * The navigator's focus is not enough: the tab keeps a visited view mounted (so a running
+   * session survives a switch), and with both mounted the route stays `/practice` for both.
+   * Everything that must follow the *visible* view — the wake lock today — reads this.
+   */
+  const shown = active;
   useFocusEffect(
     useCallback(() => {
       setIsScreenFocused(true);
@@ -252,9 +268,13 @@ export default function MeditationScreen() {
   };
 
   return (
-    <ScreenContainer.Scroll>
+    // The tab's top inset belongs to `PracticeScreen`, which paints the segmented control
+    // above this view; taking it here too would leave the control floating below a gap. The
+    // bottom inset stays: the content scrolls under the tab bar, so the end of it needs the
+    // room, not the start.
+    <ScreenContainer.Scroll edges={["bottom"]}>
       {/* The lock follows the session and the screen, not the tab being mounted. */}
-      {isRunning && isScreenFocused ? <ScreenAwake /> : null}
+      {isRunning && isScreenFocused && shown ? <ScreenAwake /> : null}
       {/* Main Timer Display Card */}
       <Card variant="elevated" padding="none" style={styles.timerCard}>
         <Badge
@@ -440,14 +460,24 @@ export default function MeditationScreen() {
                   </View>
                 </View>
 
-                {candidateReadings.length > 1 && (
-                  <ChipButton
-                    title="Elegir otra"
-                    icon="sf:arrow.triangle.2.circlepath"
-                    variant="purple"
-                    onPress={() => moveReading(1)}
+                <View style={styles.readingStepActions}>
+                  {/*
+                    The link to this text (T7): the meditation view is where a reading is
+                    being read, so it is where the address that opens it is produced.
+                  */}
+                  <ShareReadingButton
+                    readingId={activeReading.id}
+                    title={activeReading.title || activeReading.author_name}
                   />
-                )}
+                  {candidateReadings.length > 1 && (
+                    <ChipButton
+                      title="Elegir otra"
+                      icon="sf:arrow.triangle.2.circlepath"
+                      variant="purple"
+                      onPress={() => moveReading(1)}
+                    />
+                  )}
+                </View>
               </View>
 
               <View style={styles.quoteBox}>
@@ -838,6 +868,13 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     justifyContent: "space-between",
   },
+  readingStepActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    // The author block shrinks and wraps; the controls keep the width of their titles.
+    flexShrink: 0,
+  },
   readingAuthorInfo: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1022,3 +1059,26 @@ const styles = StyleSheet.create({
     lineHeight: lineHeights.xs,
   },
 });
+
+/**
+ * The meditation view of the practice tab (T4).
+ *
+ * It used to be `(tabs)/meditation.tsx`, a route that wrapped itself in
+ * its own route file and named itself with `MeditationRoute`. That wrapper moved out and
+ * up (`PracticeScreen` renders it above both views), so this file is the screen and nothing
+ * else — its body is unchanged.
+ */
+export interface MeditationViewProps {
+  /**
+   * False while the practice tab is showing the other view.
+   *
+   * The host keeps a visited view mounted so a running session survives a switch, which means
+   * the navigator's focus is true for both. Anything that must follow what the person is
+   * actually looking at — the wake lock — reads this instead.
+   */
+  active?: boolean;
+}
+
+export function MeditationView({ active = true }: MeditationViewProps) {
+  return <MeditationScreen active={active} />;
+}

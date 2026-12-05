@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { View, StyleSheet, ScrollView, Alert } from "react-native";
-import { Stack, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import {
   DateTime,
   type EntityId,
@@ -20,7 +20,6 @@ import {
   typography,
 } from "@/theme";
 import {
-  ScreenContainer,
   Accordion,
   Collapsible,
   ThemedText,
@@ -68,7 +67,7 @@ type SectionTab = "daily" | "cohorts";
  * Displays daily and cohort reflections, with answer and skip flows, routine
  * opt-out undo, and controls for reactivating paused questions.
  */
-export default function ReflectionsScreen() {
+function ReflectionsScreen() {
   const [currentTab, setCurrentTab] = useState<SectionTab>("daily");
 
   const {
@@ -455,15 +454,7 @@ export default function ReflectionsScreen() {
           : null));
 
   return (
-    <ScreenContainer.Tab>
-      <Stack.Screen
-        options={{
-          title: "Reflexiones",
-          headerLargeTitle: true,
-          headerShadowVisible: false,
-        }}
-      />
-
+    <View style={styles.screen}>
       {/* Segmented Tab Switcher */}
       <SegmentedControl
         values={[
@@ -1200,7 +1191,7 @@ export default function ReflectionsScreen() {
           onClose={() => setPreviewCohort(null)}
         />
       ) : null}
-    </ScreenContainer.Tab>
+    </View>
   );
 }
 
@@ -1317,3 +1308,17 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs / 2,
   },
 });
+
+/**
+ * The reflections view of the practice tab (T4).
+ *
+ * It used to be `(tabs)/reflections.tsx`, a route that wrapped itself in
+ * declared its own header title and painted the tab's screen
+ * container. All three belong to the host now — `PracticeScreen` renders the guard above
+ * both views and owns the safe area, and the two URLs that open this view
+ * (`/reflections`, and the tab that preselects it) each say what the header is — so the
+ * render is a plain `View` around the same body.
+ */
+export function ReflectionsView() {
+  return <ReflectionsScreen />;
+}

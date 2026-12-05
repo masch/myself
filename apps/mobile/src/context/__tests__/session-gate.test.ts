@@ -73,19 +73,29 @@ describe("deriveSessionGate (S13 root gate)", () => {
   });
 });
 
-describe("appShellScreens (T6c m3)", () => {
-  it("opens the app route tree only for the modes that name it", () => {
-    // Deliberately not `mode !== "unauthenticated"`: the simulation shell is listed by
-    // name, so the app routes are opened by a decision instead of by a negation.
+describe("appShellScreens (T6c m3, T5)", () => {
+  it("opens the app route tree only for a resolved session", () => {
+    // Deliberately not `mode !== "unauthenticated"`: each mode names the branch it opens,
+    // so the app routes are opened by a decision instead of by a negation.
     expect(appShellScreens("authenticated")).toEqual({
       app: true,
       auth: false,
     });
-    expect(appShellScreens("ungated")).toEqual({ app: true, auth: false });
     expect(appShellScreens("unauthenticated")).toEqual({
       app: false,
       auth: true,
     });
+  });
+
+  it("refuses the simulation mode that used to open every app route unauthenticated", () => {
+    // `ungated` was the barter simulation tab: a shareable `?producerId=` link rendered the
+    // app tree with no `SessionProvider` and no database, which opened the gondola — and
+    // every other app route — to anyone holding the link. T5 removed it, and the shell
+    // answers a call that still names it with the same refusal as any other unknown mode
+    // instead of quietly opening the tree.
+    expect(() => appShellScreens("ungated" as AppShellMode)).toThrow(
+      /Unhandled app shell mode: ungated/,
+    );
   });
 
   it("refuses a mode nobody decided about instead of opening the tree", () => {

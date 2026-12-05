@@ -80,4 +80,25 @@ export const AppConfig = MobileConfig;
 /**
  * Singleton configuration instance initialized from current runtime environment.
  */
-export const appConfig = MobileConfig.fromEnv();
+/**
+ * The values Expo replaces at build time.
+ *
+ * `EXPO_PUBLIC_*` variables are substituted in the bundle only where the source names them
+ * **literally** (`process.env.EXPO_PUBLIC_API_URL`). Read through a parameter — which is
+ * what `fromEnv(env = process.env)` does — nothing is substituted: the browser gets the
+ * default, every deployed build silently talks to `http://localhost:8787`, and the sign-in
+ * fails with a cross-origin error that names a server the person never chose. That is
+ * exactly what reached staging.
+ *
+ * So the literals live here, once, and `fromEnv` keeps its parameter for tests.
+ * `APP_ENV` and `APP_VERSION_NAME` are not `EXPO_PUBLIC_*`, and Expo does not substitute
+ * them either: a web build reports the development environment unless they are exposed
+ * through `extra` or renamed.
+ */
+export const appConfig = MobileConfig.fromEnv({
+  EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+  EXPO_PUBLIC_MEDITATION_GONG_VOLUME:
+    process.env.EXPO_PUBLIC_MEDITATION_GONG_VOLUME,
+  APP_ENV: process.env.APP_ENV,
+  APP_VERSION_NAME: process.env.APP_VERSION_NAME,
+});

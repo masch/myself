@@ -1,8 +1,10 @@
-import { canSeeTab } from "@myself/shared";
+import { canSeeScreen } from "@myself/shared";
+import { useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSession } from "@/context/session-context";
 import { typography } from "@/theme";
 import { NoTabAccessNotice } from "./no-tab-access-notice";
+import { canRenderTabBar } from "./tab-gate";
 import { TABS, visibleTabs } from "./tabs";
 
 /**
@@ -10,25 +12,56 @@ import { TABS, visibleTabs } from "./tabs";
  *
  * Both layouts (`_layout.tsx` and `_layout.web.tsx`) render this, so a tab is declared in
  * one place. Which roles may see it is not decided here: it is the tab's row in
- * `TAB_ACCESS`, so the renderer only asks and applies the answer. Visibility is expressed
- * as `hidden` rather than by dropping the trigger: the trigger set must stay static, and a
- * hidden tab is one nobody can reach, including through a link.
+ * `SCREEN_ACCESS`, so the renderer only asks and applies the answer. Visibility is expressed
+ * as `hidden` rather than by dropping the trigger: the trigger set must stay static, a hidden
+ * tab cannot be selected from the bar, and a URL that names one is refused by the screen
+ * guard rather than by the tab bar.
  *
  * The role is known on the first render — the root gate mounts this tree only for a
  * resolved session — so the navigator is not built for one role and then rebuilt for
  * another. A later revalidation can still change the role, and that only flips `hidden`:
  * the library keys its tab view on the visible route keys, so the navigator is remounted
  * (and its state reset) only when the role change alters which tabs are visible, which is
- * the right trade — a session whose permissions changed is a different session. Until a
- * tab is restricted to a subset of roles, both roles see the same five tabs and no remount
- * happens.
+ * the right trade — a session whose permissions changed is a different session. Barter is
+ * the first row that makes this observable: a session that gains or loses `producer` gains
+ * or loses a tab, and the navigator resets with it.
+ *
+ * This is the only tab bar there is (T5). It used to answer `PRODUCER_ROLE` for a barter
+ * simulation tab, which rendered the tree with no session; that mode is gone, so the role
+ * comes from the session and nowhere else.
  */
 export function AppTabs() {
   const { user } = useSession();
+  const segments = useSegments();
   const role = user?.role ?? null;
 
-  // Expo Router cannot register a navigator with no tabs, so a session whose role no tab
-  // allows gets an explanation instead of a crash.
+  // The navigator is withheld while the guard is refusing the current route, because a
+  // focused tab whose trigger is `hidden` is a state `NativeTabs` cannot render: it throws in
+  // development and quietly focuses the first visible tab in production, and it does so
+  // during render, before the guard's redirect (an effect) can land. Barter is the first
+  // restricted row, which is what makes that reachable — a `user` on `/barter` by deep link
+  // or typed URL. `canRenderTabBar` asks the guard's own decision, so this is one rule
+  // applied twice rather than a second interpretation of the matrix; the redirect itself
+  // still belongs to the guard.
+  //
+  // Withholding the navigator for a tick is not a state the person can act on: the guard
+  // replaces the refused route in the same tick, and the next render asks again and gets a
+  // `stay`. A role no screen allows is not withheld — that is `unreachable`, and the notice
+  // below is its answer.
+  if (!canRenderTabBar(segments, role)) {
+    return null;
+  }
+
+  return <TabBar role={role} />;
+}
+
+/**
+ * The navigator itself: one trigger per catalogue entry, and nothing to decide.
+ *
+ * Expo Router cannot register a navigator with no tabs, so a role no tab allows gets an
+ * explanation instead of a crash.
+ */
+function TabBar({ role }: { role: string | null }) {
   if (visibleTabs(role).length === 0) {
     return <NoTabAccessNotice />;
   }
@@ -39,7 +72,7 @@ export function AppTabs() {
         <NativeTabs.Trigger
           key={tab.name}
           name={tab.name}
-          hidden={!canSeeTab(role, tab.name)}
+          hidden={!canSeeScreen(role, tab.name)}
         >
           <NativeTabs.Trigger.Icon {...tab.icon} />
           <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>

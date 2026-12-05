@@ -15,7 +15,7 @@ import {
   type AppShellMode,
 } from "@/context/session-gate";
 import { SignOutIncompleteNotice } from "@/context/sign-out-notice";
-import { isBarterSimulationTab } from "@/features/barter/simulation-tab";
+import { ScreenAccessGuard } from "@/features/navigation/screen-guard";
 import { initDatabase } from "@/infrastructure/persistence/database";
 import { isDatabaseInUseError } from "@/infrastructure/persistence/database-open-error";
 import { queryClient } from "@/infrastructure/query/query-client";
@@ -198,7 +198,7 @@ function SessionUnavailableScreen() {
 /**
  * Renders the app's route stack with color-scheme theming and shared toast
  * notifications. It deliberately excludes the providers that own the SQLite
- * database, so a barter simulation tab can render without opening one.
+ * database: `DatabaseGate` owns that, below this component.
  */
 function AppShell({ mode }: { mode: AppShellMode }) {
   const colorScheme = useColorScheme();
@@ -212,6 +212,13 @@ function AppShell({ mode }: { mode: AppShellMode }) {
   return (
     <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
       <ToastProvider>
+        {/*
+          The one screen guard (S1, D3): a session on a route its role may not see is moved
+          to a screen it may. It is mounted beside the navigator rather than in place of it,
+          returns nothing, and only the authenticated tree gets it — the auth screens are the
+          branch that creates a session, so there is none to decide with.
+        */}
+        {mode === "authenticated" ? <ScreenAccessGuard /> : null}
         <Stack
           screenOptions={{
             contentStyle: { backgroundColor: colors.transparent },
@@ -248,12 +255,6 @@ function AppShell({ mode }: { mode: AppShellMode }) {
               }}
             />
             <Stack.Screen
-              name="barter"
-              options={{
-                headerTitle: "Mercado de productores",
-              }}
-            />
-            <Stack.Screen
               name="barter-inbox"
               options={{
                 headerTitle: "Bandeja de Trueques",
@@ -265,6 +266,16 @@ function AppShell({ mode }: { mode: AppShellMode }) {
                 headerTitle: "Entrega de Trueque",
               }}
             />
+            {/*
+              The two practice addresses (T4). They are pushed screens, not tabs, but they
+              are still screens of the authenticated tree and a visitor with no session may
+              not reach them: a file at the root of `app/` that no guard names is registered
+              outside every `Stack.Protected`, which is how they were reachable signed out.
+              No options here — each route sets its own title, and a screen declaring it twice
+              is one place too many to keep true.
+            */}
+            <Stack.Screen name="meditation" />
+            <Stack.Screen name="reflections" />
           </Stack.Protected>
           {/*
             The two deep-link landings belong to neither branch (S2, S13): a user
@@ -286,6 +297,16 @@ function AppShell({ mode }: { mode: AppShellMode }) {
             options={{ headerShown: false }}
           />
           <Stack.Screen name="verify-email" options={{ headerShown: false }} />
+          {/*
+            A shared reading (T7), and the third of these landings. A meditation reading is
+            curated public content the API already serves without a session, so a link to one
+            must open for a visitor and for a signed-in reader alike — neither guarded branch
+            can own it. It joins the list last for the reason above: `(tabs)` stays the first
+            declared route, which is where a sign-in lands. The screen paints its own header
+            because it is also the first screen a person may ever see, with nothing to go back
+            to.
+          */}
+          <Stack.Screen name="reading/[id]" options={{ headerShown: false }} />
         </Stack>
       </ToastProvider>
     </ThemeProvider>
@@ -300,8 +321,9 @@ function AppShell({ mode }: { mode: AppShellMode }) {
  * a resolved session opens the app screens; no session opens only the sign-up and sign-in
  * screens; and a restore that could not answer opens a retry surface that keeps the token.
  * It sits below `SQLiteProvider` on purpose — the database gate still runs first, so a
- * device without a usable database reports that before any session work happens — and
- * outside `DatabaseGate` for the barter simulation tab, which renders without either.
+ * device without a usable database reports that before any session work happens. Every
+ * app route is reached beneath both, because there is no shell left that renders one
+ * without a session (T5).
  */
 function SessionGate() {
   const { user, isLoading, restoreProblem } = useSession();
@@ -367,29 +389,16 @@ function AppNavigation() {
 }
 
 export default function RootLayout() {
-  // A barter simulation tab must not touch SQLite at all.
+  // One tree, always: the database gate, then the session gate, then the navigator.
   //
-  // On web, expo-sqlite creates its persisted `AccessHandlePoolVFS` on the
-  // first database message (`web/worker.ts` -> `maybeInitAsync`), and that VFS
-  // holds exclusive synchronous OPFS access handles. Two tabs of the same
-  // origin therefore cannot both open a database: the second one dies with
-  // `NoModificationAllowedError: No modification allowed`. Opening an
-  // in-memory database does not avoid it, because the persistent VFS is
-  // created unconditionally, whatever database is opened afterwards.
-  //
-  // The barter POC needs two tabs of one origin, because its state syncs
-  // through a `BroadcastChannel` and a channel only reaches tabs of one origin.
-  // A simulation tab therefore renders the app shell without the database
-  // providers: every barter screen is fully local, and the persisted database
-  // of regular tabs is never touched.
-  if (isBarterSimulationTab()) {
-    return (
-      <QueryClientProvider client={queryClient}>
-        <AppShell mode="ungated" />
-      </QueryClientProvider>
-    );
-  }
-
+  // A barter simulation tab used to render the app shell here instead, with no
+  // `SessionProvider` and no SQLite providers, because its state syncs through a
+  // `BroadcastChannel` and a channel only reaches tabs of one origin — and two tabs of one
+  // origin cannot both own the persisted OPFS database (`web-second-tab.spec.ts`). That mode
+  // opened every app route to anyone holding a `?producerId=` link, so it was removed (T5):
+  // a producer parameter still selects which producer the gondola operates as, but only
+  // inside a validated session. The second-tab explanation is untouched — it is the
+  // database gate below, a different mechanism.
   return (
     <QueryClientProvider client={queryClient}>
       <DatabaseGate />

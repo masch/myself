@@ -493,6 +493,7 @@ export function getProcessEnv(): Partial<ApiBindings> {
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS,
     ADMIN_USER_PASSWORD: process.env.ADMIN_USER_PASSWORD,
+    PRODUCER_USER_PASSWORD: process.env.PRODUCER_USER_PASSWORD,
     EMAIL_FROM: process.env.EMAIL_FROM,
     EMAIL_OUTBOX_DIR: process.env.EMAIL_OUTBOX_DIR,
     EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
@@ -514,6 +515,20 @@ export function resolveAdminUserPassword(
   bindings: Partial<ApiBindings> = {},
 ): string | undefined {
   return bindings.ADMIN_USER_PASSWORD?.trim() || undefined;
+}
+
+/**
+ * Password of the single producer identity the seed creates (S3, R1-001).
+ *
+ * The same shape as {@link resolveAdminUserPassword} on purpose: not part of
+ * `AuthConfig`, not read anywhere but the seed, absent (or blank) means "seed no
+ * producer" and the seed warns. There is no fallback credential, because a committed one
+ * would hand every deploy that runs the seed a published producer account.
+ */
+export function resolveProducerUserPassword(
+  bindings: Partial<ApiBindings> = {},
+): string | undefined {
+  return bindings.PRODUCER_USER_PASSWORD?.trim() || undefined;
 }
 
 export function resolveDatabaseConfig(
@@ -538,6 +553,8 @@ export class AppConfig {
   readonly cors: CorsConfig;
   /** Admin seed credential (S20, R1-001); `undefined` means "seed no admin". */
   readonly adminUserPassword?: string;
+  /** Producer seed credential (S3, R1-001); `undefined` means "seed no producer". */
+  readonly producerUserPassword?: string;
   /** Email sender configuration (S16). */
   readonly email: EmailConfig;
 
@@ -554,6 +571,7 @@ export class AppConfig {
       bindings.TURSO_AUTH_TOKEN,
     );
     this.adminUserPassword = resolveAdminUserPassword(bindings);
+    this.producerUserPassword = resolveProducerUserPassword(bindings);
     this.email = resolveEmailConfig(bindings);
   }
 

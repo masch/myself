@@ -14,6 +14,38 @@ Backend service built with **Hono** running on **Cloudflare Workers** (V8 isolat
 
 ---
 
+### What a deployed Worker needs
+
+Every value below must exist on the Worker of that environment. Each one was discovered the
+same way — by a deploy that reported success and a service that did not work — so the list
+is the check that the deploy cannot make on its own:
+
+| Variable                | Kind   | Missing means                                                                                                                                                                                                                                           |
+| :---------------------- | :----- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AUTH_SECRET`           | secret | The first request throws while building the config, so **every** route answers Cloudflare `1101`, `/health` included. Deployed environments refuse to start without an explicit value.                                                                  |
+| `TURSO_DATABASE_URL`    | secret | No database: reads and writes fail per request while `/health` stays green.                                                                                                                                                                             |
+| `TURSO_AUTH_TOKEN`      | secret | Same as above.                                                                                                                                                                                                                                          |
+| `CORS_ALLOWED_ORIGINS`  | secret | Every browser request is `403 Origin not allowed` and carries no CORS headers, which the browser reports as a missing `Access-Control-Allow-Origin`: the app cannot sign in. Must list the web origin exactly — no trailing slash, no wildcard.         |
+| `AUTH_COOKIE_SAME_SITE` | secret | Defaults to `lax`. While the web is served from a different site than the API (`*.expo.app` vs `*.workers.dev`), the session cookie is third-party and the browser rejects it: set `none` (the deployed Worker is https, so the cookie stays `Secure`). |
+
+The seed passwords (`ADMIN_USER_PASSWORD`, `PRODUCER_USER_PASSWORD`) are **not** Worker
+variables: the seed hashes them into the database and the Worker never reads them.
+
+Set any of them without hand-typing wrangler — the value is read from the shell, never passed
+on the command line:
+
+```bash
+export AUTH_SECRET="$(openssl rand -base64 32)"
+make stg-api-secret NAME=AUTH_SECRET     # or prd-api-secret
+```
+
+Two checks in the deploy pipeline hold this list to account: the API must answer `/health`,
+and it must accept the environment's web origin in a real preflight. The web deploy is then
+checked against the bundle it published, because a bundle built without `EXPO_PUBLIC_API_URL`
+silently calls `http://localhost:8787`.
+
+---
+
 ## 1. Architecture Overview
 
 - **Routing & HTTP Layer**: Hono router (`src/routes/`) enforcing `@hono/zod-validator` and standard `ApiResponse<T>` envelopes. Handlers do NOT contain raw SQL or direct DB queries.

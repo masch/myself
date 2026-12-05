@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+// Signs in as the seeded admin before each test: barter is behind the session gate (T5).
+import { test, expect } from "./fixtures";
 
 /**
  * Reopening the proposal modal after switching producer.

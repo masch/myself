@@ -68,7 +68,7 @@ const LANGUAGES = [
  * refuses a press while it is. A second press would ask the service a second time and drop the
  * query cache a second time, and its outcome would race the one the first press is waiting for.
  */
-export default function SettingsScreen() {
+function SettingsScreen() {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -785,3 +785,13 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 });
+
+/**
+ * The tab's route: this screen opens the local database to reset it.
+ *
+ * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
+ * is no tree left that could render it without a database (T5).
+ */
+export default function SettingsRoute() {
+  return <SettingsScreen />;
+}

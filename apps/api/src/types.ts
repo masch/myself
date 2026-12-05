@@ -43,6 +43,12 @@ export type ApiBindings = {
    */
   ADMIN_USER_PASSWORD?: string;
   /**
+   * Password of the single producer identity the seed creates (S3, R1-001). A secret:
+   * the repository carries no producer credential, and an absent value means the seed
+   * creates no producer at all.
+   */
+  PRODUCER_USER_PASSWORD?: string;
+  /**
    * Envelope sender of every verification and reset message (S16). A real vendor only
    * sends from a verified domain, so this is deployment configuration; it defaults to a
    * placeholder the development sender merely records.

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
-import { router, useFocusEffect } from "expo-router";
+import { canSeeScreen } from "@myself/shared";
+import { router, useFocusEffect } from "@/features/navigation/home-navigation";
 import { View, StyleSheet, Alert } from "react-native";
 import { useTasks } from "@/hooks/use-tasks";
 import { type TaskItem } from "@/infrastructure/persistence/database";
@@ -15,7 +16,7 @@ import {
 import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
 import { appErrorHandler } from "@/infrastructure/errors/mobile-error-handler";
 
-export default function HomeScreen() {
+function HomeScreen() {
   const { user, tasks, isLoading, refreshTasks, toggleTask, deleteTask } =
     useTasks();
 
@@ -107,29 +108,36 @@ export default function HomeScreen() {
         />
       </Card>
 
-      {/* Barter POC Feature Card */}
-      <Card
-        variant="elevated"
-        padding="md"
-        style={{
-          backgroundColor: colors.systemGreen12,
-          borderColor: colors.systemGreen,
-          borderWidth: 1,
-          gap: spacing.xs,
-        }}
-      >
-        <ThemedText variant="headline" color={colors.systemGreen}>
-          🌾 Góndola de Trueque P2P (POC)
-        </ThemedText>
-        <ThemedText variant="caption1" color={colors.secondaryLabel}>
-          Intercambio directo entre productores con paridad en moneda PAP.
-        </ThemedText>
-        <AppButton
-          title="Abrir Góndola de Trueque"
-          variant="primary"
-          onPress={() => router.push("/barter")}
-        />
-      </Card>
+      {/* Barter POC Feature Card.
+
+          The gondola is a tab restricted to `admin` and `producer` (T3), so this card is a
+          link a plain `user` may not follow: the guard would bounce them back to `/`. It
+          therefore asks the matrix the same question the guard and the tab bar ask, and
+          appears exactly when the destination is reachable. */}
+      {canSeeScreen(user?.role, "barter") && (
+        <Card
+          variant="elevated"
+          padding="md"
+          style={{
+            backgroundColor: colors.systemGreen12,
+            borderColor: colors.systemGreen,
+            borderWidth: 1,
+            gap: spacing.xs,
+          }}
+        >
+          <ThemedText variant="headline" color={colors.systemGreen}>
+            🌾 Góndola de Trueque P2P (POC)
+          </ThemedText>
+          <ThemedText variant="caption1" color={colors.secondaryLabel}>
+            Intercambio directo entre productores con paridad en moneda PAP.
+          </ThemedText>
+          <AppButton
+            title="Abrir Góndola de Trueque"
+            variant="primary"
+            onPress={() => router.push("/barter")}
+          />
+        </Card>
+      )}
 
       {/* Tasks Section */}
       <View style={styles.tasksSection}>
@@ -227,3 +235,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
 });
+
+/**
+ * The tab's route: this screen reads tasks from the local database.
+ *
+ * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
+ * is no tree left that could render it without a database (T5).
+ */
+export default function HomeRoute() {
+  return <HomeScreen />;
+}

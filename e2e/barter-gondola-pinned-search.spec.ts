@@ -1,4 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
+// Signs in as the seeded admin before each test: barter is restricted to `admin` and
+// `producer`, and the producer link is not a way into the app by itself (T5).
+import { test, expect, type Page } from "./fixtures";
 
 /**
  * The gondola's search field on a phone.

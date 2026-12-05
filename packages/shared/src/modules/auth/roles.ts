@@ -15,7 +15,7 @@
  * anyone able to violate it can also satisfy it, so it would guard typos, not an
  * attacker, at the price of rebuilding the identity table and its four foreign keys.
  */
-export const ROLES = ["user", "admin"] as const;
+export const ROLES = ["user", "admin", "producer"] as const;
 
 export type Role = (typeof ROLES)[number];
 
@@ -34,6 +34,15 @@ export const DEFAULT_ROLE: Role = USER_ROLE;
 
 /** The only role the app treats as admin (S5). */
 export const ADMIN_ROLE: Role = "admin";
+
+/**
+ * The role that owns the trading surface (S3).
+ *
+ * Deliberately its own role rather than a second admin: a producer answers barter, and
+ * `curateContent` stays admin-only (D4), so the three roles are not a hierarchy. Its only
+ * writer is the seed, like every other role.
+ */
+export const PRODUCER_ROLE: Role = "producer";
 
 export function isRole(value: unknown): value is Role {
   if (typeof value !== "string") {

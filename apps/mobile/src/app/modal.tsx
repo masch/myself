@@ -19,8 +19,6 @@ import {
   letterSpacings,
   typography,
 } from "@/theme";
-import { SimulationTabNotice } from "@/features/barter/components/simulation-tab-notice";
-import { isBarterSimulationTab } from "@/features/barter/simulation-tab";
 
 const CATEGORIES = ["Work", "Personal", "Shopping", "Design", "Urgent"];
 
@@ -182,14 +180,6 @@ const styles = StyleSheet.create({
   },
 });
 
-/**
- * A simulation tab renders no database provider, and this screen writes tasks,
- * so the tab gets the explanation instead of a context error.
- */
 export default function ModalScreen() {
-  if (isBarterSimulationTab()) {
-    return <SimulationTabNotice />;
-  }
-
   return <TaskModal />;
 }
