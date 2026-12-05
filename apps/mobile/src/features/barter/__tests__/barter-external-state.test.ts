@@ -10,7 +10,7 @@
  * that is not a list at all is treated as absent, and only a payload where
  * nothing at all is readable falls back to the seeds.
  */
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
 
 import { CATALOG_STOCK_UNITS } from "../catalog-packages";
 import type { TradeMatch } from "@myself/shared";
@@ -20,6 +20,7 @@ import {
   SEED_PACKAGES,
   SEED_PRODUCERS,
 } from "../barter-store";
+import { installFakeWindow, restoreFakeWindow } from "./fake-window";
 
 const STORAGE_KEY = "p2p_barter_poc_state_v1";
 let mem: Map<string, string>;
@@ -45,13 +46,16 @@ afterEach(() => {
   saved.clear();
 });
 
+// The borrowed window must be the process's own again for every later file.
+afterAll(restoreFakeWindow);
+
 function stub() {
   for (const key of ["window", "localStorage", "BroadcastChannel"]) {
     saved.set(key, (globalThis as Record<string, unknown>)[key]);
   }
   mem = new Map();
   peers = [];
-  (globalThis as Record<string, unknown>).window = { location: { search: "" } };
+  installFakeWindow();
   (globalThis as Record<string, unknown>).localStorage = {
     getItem: (key: string) => mem.get(key) ?? null,
     setItem: (key: string, value: string) => void mem.set(key, value),
