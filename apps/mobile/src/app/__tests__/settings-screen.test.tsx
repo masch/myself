@@ -1,7 +1,9 @@
-import { describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
+import { fakeKvStore } from "@/i18n/__tests__/fake-kv-store";
+import { LOCALES } from "@/i18n/locale";
 import type {
   SessionRevoke,
   SessionService,
@@ -57,10 +59,18 @@ mock.module("@/infrastructure/auth/session-service-instance", () => ({
   sessionService: unusedService,
 }));
 
+// The language selector reads the app's one locale store (S2, S4), so the screen is rendered
+// beneath the provider that owns it. The seam faked is the key-value store the locale is
+// kept in (L3), not the store or the provider: what these cases prove is that a choice made
+// on the screen is the preference the next launch reads back.
+mock.module("expo-sqlite/kv-store", () => ({ default: fakeKvStore.module }));
+
 const { SessionProvider, useSession } =
   await import("@/context/session-context");
 type SessionContextValue = ReturnType<typeof useSession>;
-const { ChipButton } = await import("@/components");
+const { LocaleProvider } = await import("@/context/locale-context");
+const { LOCALE_STORAGE_KEY } = await import("@/i18n/locale-store");
+const { ChipButton, NativePicker } = await import("@/components");
 const { default: SettingsScreen } = await import("../(tabs)/settings");
 
 /**
@@ -125,12 +135,14 @@ function renderSettings(service: SessionService) {
   const { Probe } = probe;
 
   harness.render(
-    <QueryClientProvider client={queryClient}>
-      <SessionProvider service={service}>
-        <Probe />
-        <SettingsScreen />
-      </SessionProvider>
-    </QueryClientProvider>,
+    <LocaleProvider>
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider service={service}>
+          <Probe />
+          <SettingsScreen />
+        </SessionProvider>
+      </QueryClientProvider>
+    </LocaleProvider>,
   );
 
   return { harness, queryClient, probe };
@@ -172,6 +184,54 @@ function titles(harness: ReturnType<typeof createHookHarness>): string[] {
 /** What the screen says about an unfinished sign-out, or `null` when it says nothing. */
 function notice(probe: ReturnType<typeof createProbe>): string | null {
   return probe.problem();
+}
+
+/**
+ * The language picker: the one control whose options are languages (S4).
+ *
+ * Found by its options rather than by position, because which control draws it depends on the
+ * platform (`@expo/ui`'s picker off Android, the native list on it). Both are handed the same
+ * list and the same store, so a language is offered the same way on either path.
+ */
+function languagePicker(harness: ReturnType<typeof createHookHarness>) {
+  const picker = harness
+    .components()
+    .find(
+      (component) =>
+        component.type === NativePicker &&
+        (component.props.options as { value: string }[]).some((option) =>
+          (LOCALES as readonly string[]).includes(option.value),
+        ),
+    );
+  expect(picker).toBeDefined();
+  return picker!;
+}
+
+/** Every option the language picker offers, in the order it offers them. */
+function languageOptions(
+  harness: ReturnType<typeof createHookHarness>,
+): { label: string; value: string }[] {
+  return languagePicker(harness).props.options as {
+    label: string;
+    value: string;
+  }[];
+}
+
+/** The language the picker shows as the one in use. */
+function shownLanguage(harness: ReturnType<typeof createHookHarness>): string {
+  return String(languagePicker(harness).props.value);
+}
+
+/** Picks a language from the picker, as pressing that option does. */
+async function pickLanguage(
+  harness: ReturnType<typeof createHookHarness>,
+  value: string,
+): Promise<void> {
+  const onValueChange = languagePicker(harness).props.onValueChange as (
+    next: string,
+  ) => void;
+  onValueChange(value);
+  await harness.flush();
 }
 
 describe("settings sign-out (T2, S3, S5)", () => {
@@ -289,5 +349,79 @@ describe("settings sign-out and the storage capability (S3, S5)", () => {
     // And the truth still gets told, from a surface that outlived this screen (S5): the
     // server session may be alive until its expiry.
     expect(notice(probe)).toBe(INCOMPLETE);
+  });
+});
+
+/**
+ * The language control on Settings (T3, S4).
+ *
+ * S4 is about what the picker offers and what choosing one does, so these cases press the
+ * option a person presses and then read the storage the preference lives in, not the
+ * screen's own state: a language held in `useState` would pass a render assertion and still
+ * forget the choice at the next launch, which is exactly what this task replaced.
+ *
+ * The picker is the platform's: `@expo/ui` off Android and the native list on it. Both are
+ * given the same list and the same store here, and this file runs the Android path (the test
+ * platform), so the options and the choice are asserted where the app renders them in this run.
+ */
+describe("settings language selector (T3, S4)", () => {
+  beforeEach(() => {
+    fakeKvStore.reset();
+  });
+
+  it("offers exactly English and Español", async () => {
+    const { service } = createService([]);
+    const { harness } = renderSettings(service);
+    await harness.flush();
+
+    expect(languageOptions(harness)).toEqual([
+      { label: "English", value: "en" },
+      { label: "Español", value: "es" },
+    ]);
+    // The list and the store cannot disagree: every language the picker offers is one the
+    // locale type holds, and it offers every one of those.
+    expect(languageOptions(harness).map((option) => option.value)).toEqual([
+      ...LOCALES,
+    ]);
+  });
+
+  it("opens in Spanish when nothing was chosen yet (S3)", async () => {
+    const { service } = createService([]);
+    const { harness } = renderSettings(service);
+    await harness.flush();
+
+    expect(shownLanguage(harness)).toBe("es");
+  });
+
+  it("opens in the language the previous launch saved", async () => {
+    fakeKvStore.entries.set(LOCALE_STORAGE_KEY, "en");
+    const { service } = createService([]);
+    const { harness } = renderSettings(service);
+    await harness.flush();
+
+    expect(shownLanguage(harness)).toBe("en");
+  });
+
+  it("keeps the language it is set to, so a reload opens in it (S2, S4)", async () => {
+    fakeKvStore.entries.set(LOCALE_STORAGE_KEY, "en");
+    const { service } = createService([]);
+    const first = renderSettings(service);
+    await first.harness.flush();
+    expect(shownLanguage(first.harness)).toBe("en");
+
+    await pickLanguage(first.harness, "es");
+
+    // The choice is on screen immediately, and it is the preference storage now holds.
+    expect(shownLanguage(first.harness)).toBe("es");
+    expect(fakeKvStore.writes).toEqual([[LOCALE_STORAGE_KEY, "es"]]);
+    expect(fakeKvStore.entries.get(LOCALE_STORAGE_KEY)).toBe("es");
+
+    first.harness.unmount();
+
+    // The reload: a fresh screen over the same storage reads the saved language back.
+    const reload = renderSettings(service);
+    await reload.harness.flush();
+
+    expect(shownLanguage(reload.harness)).toBe("es");
   });
 });
