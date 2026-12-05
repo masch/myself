@@ -91,8 +91,8 @@ export const es = {
         "Ese enlace de verificación venció. Iniciá sesión y pedí un email de verificación nuevo.",
       invalidLink:
         "Ese enlace de verificación ya no es válido: puede haber vencido o haberse usado antes.",
-      unverified: (reason: string) =>
-        `No pudimos verificar tu email (${reason}).`,
+      unverified:
+        "No pudimos verificar tu email. Probá de nuevo con el enlace o iniciá sesión y pedí un email de verificación nuevo.",
     },
     sessionGate: {
       loadingTitle: "Restaurando tu sesión",
@@ -230,8 +230,8 @@ export const en: Dictionary = {
         "That verification link has expired. Sign in and request a new verification email.",
       invalidLink:
         "That verification link is no longer valid: it may have expired or already have been used.",
-      unverified: (reason: string) =>
-        `Your email address could not be verified (${reason}).`,
+      unverified:
+        "Your email address could not be verified. Try the link again, or sign in and request a new verification email.",
     },
     sessionGate: {
       loadingTitle: "Restoring your session",

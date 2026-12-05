@@ -42,7 +42,8 @@ export type VerificationOutcome =
  *
  * The failures are worded from the caller's dictionary (S1); a caller that does not pass
  * one gets the vocabulary's original English, which is what a caller with no language yet
- * reads.
+ * reads. The provider's `error` is a protocol token — English, technical, and meaningless
+ * to a reader — so an unlisted one selects a plain sentence and is never rendered (S1).
  */
 export function verificationOutcomeFromParams(
   params: LinkParams,
@@ -67,7 +68,7 @@ export function verificationOutcomeFromParams(
 
   return {
     status: "failed",
-    message: dictionary.auth.verifyEmail.unverified(error),
+    message: dictionary.auth.verifyEmail.unverified,
   };
 }
 

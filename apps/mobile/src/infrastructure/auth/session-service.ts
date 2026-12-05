@@ -285,6 +285,10 @@ const FAILURE_MESSAGES: Record<string, (dictionary: Dictionary) => string> = {
  * An unreadable failure never shows the server's `message` (S7): Better Auth writes those
  * in English, and the app has no way to know what an unmapped code means, so the generic
  * line of the caller's dictionary is the only honest answer.
+ *
+ * Only the table's own keys count (`Object.hasOwn`): the plain literal also answers for
+ * `toString` and `constructor`, and calling one of those inherited functions returned a
+ * non-string that a screen would have rendered as a React child.
  */
 export function describeAuthFailure(
   failure: AuthFailure | null,
@@ -293,8 +297,10 @@ export function describeAuthFailure(
   if (!failure) return GENERIC_FAILURE(dictionary);
   if (failure.status === NO_RESPONSE_STATUS)
     return UNREACHABLE_SERVER(dictionary);
-  const describe = failure.code ? FAILURE_MESSAGES[failure.code] : undefined;
-  if (describe) return describe(dictionary);
+  const code = failure.code;
+  if (code && Object.hasOwn(FAILURE_MESSAGES, code)) {
+    return FAILURE_MESSAGES[code](dictionary);
+  }
   return GENERIC_FAILURE(dictionary);
 }
 

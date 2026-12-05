@@ -72,7 +72,9 @@ export const RESET_PASSWORD_DISABLED = "RESET_PASSWORD_DISABLED";
  * `INVALID_TOKEN` covers both an expired link and one that was already used — the library
  * consumes the token on completion — so the message names both instead of guessing which.
  * Everything else is the shared failure vocabulary, which is why this table is a subset of
- * `describeAuthFailure`'s rather than a parallel copy.
+ * `describeAuthFailure`'s rather than a parallel copy. Only the table's own keys count
+ * (`Object.hasOwn`): a plain literal also answers for `constructor` or `hasOwnProperty`,
+ * and calling an inherited function turned a refusal into an object instead of a sentence.
  */
 const RESET_FAILURES: Record<string, (dictionary: Dictionary) => string> = {
   INVALID_TOKEN: (dictionary) => dictionary.auth.errors.resetLinkInvalid,
@@ -82,9 +84,11 @@ function describeResetFailure(
   failure: AuthFailure | null,
   dictionary: Dictionary,
 ): string {
-  const message = failure?.code
-    ? RESET_FAILURES[failure.code]?.(dictionary)
-    : undefined;
+  const code = failure?.code;
+  const message =
+    code && Object.hasOwn(RESET_FAILURES, code)
+      ? RESET_FAILURES[code](dictionary)
+      : undefined;
   return message ?? describeAuthFailure(failure, dictionary);
 }
 

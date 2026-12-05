@@ -976,6 +976,17 @@ describe("describeAuthFailure", () => {
       "Authentication failed. Please try again.",
     );
   });
+
+  it("never calls an inherited object key as if it were a mapped code (S7)", () => {
+    // `FAILURE_MESSAGES` is a plain literal, so `toString` and its siblings resolve to
+    // `Object.prototype` members; calling one rendered "[object Object]" or a non-string as
+    // a React child. Only the table's own keys may count.
+    for (const code of ["toString", "constructor", "hasOwnProperty"]) {
+      expect(describeAuthFailure({ code, status: 400 })).toBe(
+        "Authentication failed. Please try again.",
+      );
+    }
+  });
 });
 
 /**
