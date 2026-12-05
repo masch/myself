@@ -24,9 +24,9 @@ S4. Nada de comportamiento cambia: los mismos campos, las mismas reglas, los mis
 
 | ID  | Spec  | Ruta                                                                               | Commit  |
 | --- | ----- | ---------------------------------------------------------------------------------- | ------- |
-| T1  | S1,S2 | Mapeo por regla (código/forma del issue), no por texto; fallback neutral por campo | 82bf34c |
-| T2  | S3    | `e2e/helpers/session.ts` fija el locale antes de sign-in                           | 82bf34c |
-| T3  | S1,S2 | Tests: regla sin línea propia, y redacción distinta en el kernel compartido        | 82bf34c |
+| T1  | S1,S2 | Mapeo por regla (código/forma del issue), no por texto; fallback neutral por campo | db6d9d3 |
+| T2  | S3    | `e2e/helpers/session.ts` fija el locale antes de sign-in                           | db6d9d3 |
+| T3  | S1,S2 | Tests: regla sin línea propia, y redacción distinta en el kernel compartido        | db6d9d3 |
 
 ## Log
 

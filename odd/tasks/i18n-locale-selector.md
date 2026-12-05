@@ -37,13 +37,13 @@ las mismas condiciones, los mismos `testID`, los mismos botones y las mismas rut
 
 | ID  | Spec     | Ruta                                                         | Commit           |
 | --- | -------- | ------------------------------------------------------------ | ---------------- |
-| T1  | S2,S3,S5 | Store de locale: persistencia + provider + `useLocale`       | dbcfe1f          |
-| T2  | S2,S4,S6 | Diccionario `es`/`en` + test de paridad                      | dbcfe1f          |
-| T3  | S4       | Selector de Settings conectado al store (ambos render paths) | e2c0044          |
-| T4  | S1,S7,S8 | Pantallas de auth y tabla de errores migradas al diccionario | 35ca2a4          |
-| T5  | S1       | Copy del gate de sesión que muestran las pantallas de auth   | 9a7b5ae          |
-| T6  | S5,S6,S8 | Tests unitarios: store, paridad, render en ambos idiomas     | dbcfe1f, 35ca2a4 |
-| T7  | S1,S4    | E2E actualizados (helper de sesión + password-reset)         | ea35628          |
+| T1  | S2,S3,S5 | Store de locale: persistencia + provider + `useLocale`       | d6bad7c          |
+| T2  | S2,S4,S6 | Diccionario `es`/`en` + test de paridad                      | d6bad7c          |
+| T3  | S4       | Selector de Settings conectado al store (ambos render paths) | 02a7f4c          |
+| T4  | S1,S7,S8 | Pantallas de auth y tabla de errores migradas al diccionario | 7deca2c          |
+| T5  | S1       | Copy del gate de sesión que muestran las pantallas de auth   | 018c078          |
+| T6  | S5,S6,S8 | Tests unitarios: store, paridad, render en ambos idiomas     | d6bad7c, 7deca2c |
+| T7  | S1,S4    | E2E actualizados (helper de sesión + password-reset)         | 5700e13          |
 
 ## Log
 
@@ -72,7 +72,7 @@ store de preferencias del cliente.
   - The five auth screens, `session-service`, `password-reset-service`, `link-outcomes`,
     `features/auth/validation.ts`, the session gate and the sign-out notice read the active
     dictionary; no auth surface renders English on a Spanish session (S1, S7).
-  - Commits: dbcfe1f (T1, T2, T6), 9a7b5ae (T5), e2c0044 (T3), 35ca2a4 (T4), ea35628 (T7).
+  - Commits: d6bad7c (T1, T2, T6), 018c078 (T5), 02a7f4c (T3), 7deca2c (T4), 5700e13 (T7).
   - Verified with `make check` — 1213 mobile tests, 276 API tests, 144 shared tests, lint
     with no errors, typecheck and `expo-doctor` clean — and `make check-e2e-web`: 58 passed,
     0 failed.
