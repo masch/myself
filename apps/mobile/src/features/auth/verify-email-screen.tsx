@@ -1,6 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppButton, EmptyState } from "@/components";
+import { useLocale } from "@/context/locale-context";
 import { useSession } from "@/context/session-context";
+import { dictionaryFor } from "@/i18n/dictionary";
 import { colors, spacing } from "@/theme";
 import { StyleSheet } from "react-native";
 import {
@@ -25,11 +27,17 @@ export interface VerifyEmailScreenProps {
  * with no exit is the failure mode a deep link makes easy.
  */
 export function VerifyEmailScreen({ params }: VerifyEmailScreenProps) {
+  const { locale } = useLocale();
+  const dictionary = dictionaryFor(locale);
+  const copy = dictionary.auth.verifyEmail;
   const routeParams = useLocalSearchParams();
   const router = useRouter();
   const { user } = useSession();
 
-  const outcome = verificationOutcomeFromParams(params ?? routeParams);
+  const outcome = verificationOutcomeFromParams(
+    params ?? routeParams,
+    dictionary,
+  );
   const backTarget = backToAppTarget(user);
   const verified = outcome.status === "verified";
 
@@ -43,15 +51,11 @@ export function VerifyEmailScreen({ params }: VerifyEmailScreenProps) {
       }
       iconColor={verified ? colors.systemGreen : colors.systemOrange}
       iconSize={48}
-      title={verified ? "Email verified" : "Verification failed"}
-      description={
-        verified
-          ? "Your email address is verified. You can keep using the app."
-          : outcome.message
-      }
+      title={verified ? copy.verifiedTitle : copy.failedTitle}
+      description={verified ? copy.verifiedDescription : outcome.message}
       action={
         <AppButton
-          title="Continue"
+          title={copy.continue}
           variant="primary"
           onPress={() => router.replace(backTarget)}
         />

@@ -111,6 +111,9 @@ describe("verifier: the 10s deadline is silence-only (S4/R3-004)", () => {
     expect(failure).toBeInstanceOf(GoogleSignInError);
     expect((failure as Error).message).toBe(GOOGLE_SIGN_IN_NEVER_ANSWERED);
     expect(elapsed).toBeGreaterThanOrEqual(30);
+    // A script that never spoke produced no token for a reason that is not the person's
+    // window: the screen tells it with the "unusable" line (S1).
+    expect((failure as GoogleSignInError).kind).toBe("unusable");
     expect(GOOGLE_PROMPT_NEVER_ANSWERED_MS).toBe(10_000);
   });
 
@@ -136,6 +139,9 @@ describe("verifier: the 10s deadline is silence-only (S4/R3-004)", () => {
     expect((failure as GoogleSignInError).message).not.toBe(
       GOOGLE_SIGN_IN_NEVER_ANSWERED,
     );
+    // A dismissal is the cancelled case: the person closed the window, so the sentence the
+    // screen shows is the dictionary's cancelled one (S1).
+    expect((failure as GoogleSignInError).kind).toBe("cancelled");
   });
 
   it("D4: with a window up and no credential, it never fires later (no cut-off)", async () => {

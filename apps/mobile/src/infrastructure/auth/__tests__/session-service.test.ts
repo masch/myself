@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { dictionaryFor } from "@/i18n/dictionary";
 import {
   AuthenticationError,
   createSessionService,
@@ -409,7 +410,7 @@ describe("createSessionService", () => {
       expect(await service.restore()).toEqual({
         status: "unavailable",
         reason: "server-error",
-        message: "Internal Server Error",
+        message: "Authentication failed. Please try again.",
       });
       expect(state.clears).toBe(0);
     });
@@ -959,12 +960,152 @@ describe("describeAuthFailure", () => {
     );
   });
 
-  it("falls back to the server message, then to a generic message", () => {
+  it("falls back to a generic message instead of the server's own words (S7)", () => {
+    // The server writes its failures in English; an unmapped code must never reach a
+    // screen, so both shapes land on the app's generic line.
     expect(describeAuthFailure({ message: "Something specific" })).toBe(
-      "Something specific",
+      "Authentication failed. Please try again.",
     );
+    expect(
+      describeAuthFailure({
+        code: "SOME_NEW_BETTER_AUTH_CODE",
+        message: "Something specific",
+      }),
+    ).toBe("Authentication failed. Please try again.");
     expect(describeAuthFailure(null)).toBe(
       "Authentication failed. Please try again.",
     );
+  });
+});
+
+/**
+ * The failure table in Spanish (S1, S7).
+ *
+ * The person reading the app chose Spanish, so every line the failure funnel produces has
+ * to be Spanish — including the ones the server names with a code this app does not map,
+ * whose `message` is Better Auth's English. That fallback is the whole of S7: there is no
+ * branch left that can render the server's own sentence.
+ */
+describe("describeAuthFailure in Spanish (S1, S7)", () => {
+  const spanish = dictionaryFor("es");
+
+  it("maps every code the auth endpoints can answer with to a Spanish line", () => {
+    expect(
+      describeAuthFailure(
+        { code: "INVALID_EMAIL_OR_PASSWORD", status: 401 },
+        spanish,
+      ),
+    ).toBe(spanish.auth.errors.invalidCredentials);
+    expect(
+      describeAuthFailure(
+        { code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" },
+        spanish,
+      ),
+    ).toBe(spanish.auth.errors.accountExists);
+    expect(describeAuthFailure({ code: "PASSWORD_TOO_SHORT" }, spanish)).toBe(
+      spanish.auth.errors.passwordTooShort(8),
+    );
+    expect(describeAuthFailure({ code: "PASSWORD_TOO_LONG" }, spanish)).toBe(
+      spanish.auth.errors.passwordTooLong(128),
+    );
+    expect(describeAuthFailure({ code: "INVALID_EMAIL" }, spanish)).toBe(
+      spanish.auth.errors.invalidEmail,
+    );
+    expect(
+      describeAuthFailure({ code: "SESSION_TOKEN_STORAGE_FAILED" }, spanish),
+    ).toBe(spanish.auth.errors.sessionNotSaved);
+  });
+
+  it("lands an unmapped code on the generic Spanish line, never on the server's English", () => {
+    const serverMessage = "Internal Server Error";
+
+    expect(
+      describeAuthFailure(
+        { code: "SOME_NEW_BETTER_AUTH_CODE", message: serverMessage },
+        spanish,
+      ),
+    ).toBe(spanish.auth.errors.generic);
+    expect(describeAuthFailure({ message: serverMessage }, spanish)).toBe(
+      spanish.auth.errors.generic,
+    );
+    expect(describeAuthFailure(null, spanish)).toBe(
+      spanish.auth.errors.generic,
+    );
+  });
+
+  it("explains an unreachable server in Spanish", () => {
+    expect(describeAuthFailure({ status: 0 }, spanish)).toBe(
+      spanish.auth.errors.unreachable,
+    );
+  });
+
+  it("writes a refused sign-in in Spanish when the service reads Spanish", async () => {
+    const { api } = createApi({
+      async signInEmail() {
+        return {
+          user: null,
+          error: { code: "INVALID_EMAIL_OR_PASSWORD", status: 401 },
+        };
+      },
+    });
+    const { storage } = createStorage();
+    const service = createSessionService({
+      api,
+      storage,
+      dictionary: spanish,
+    });
+
+    const failure = await service
+      .signIn({ email: "myself@example.com", password: "wrong" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(AuthenticationError);
+    expect((failure as Error).message).toBe(
+      spanish.auth.errors.invalidCredentials,
+    );
+  });
+
+  it("writes the restore deadline in Spanish", async () => {
+    const { api } = createApi({
+      getSession() {
+        return new Promise<AuthResult>(() => {});
+      },
+    });
+    const { storage } = createStorage("still-valid-token");
+    const service = createSessionService({
+      api,
+      storage,
+      restoreDeadlineMs: 20,
+      dictionary: spanish,
+    });
+
+    const outcome = await settleWithin(service.restore(), 1000);
+
+    expect(outcome).toEqual({
+      status: "unavailable",
+      reason: "timeout",
+      message: spanish.auth.errors.restoreTimedOut,
+    });
+  });
+
+  it("keeps an unreadable server failure from leaking English through a restore", async () => {
+    const serverMessage = "Internal Server Error";
+    const { api } = createApi({
+      async getSession() {
+        return { user: null, error: { status: 500, message: serverMessage } };
+      },
+    });
+    const { storage } = createStorage("still-valid-token");
+    const service = createSessionService({
+      api,
+      storage,
+      dictionary: spanish,
+    });
+
+    expect(await service.restore()).toEqual({
+      status: "unavailable",
+      reason: "server-error",
+      message: spanish.auth.errors.generic,
+    });
   });
 });

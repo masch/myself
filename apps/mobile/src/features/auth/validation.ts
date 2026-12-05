@@ -2,9 +2,13 @@ import { z } from "zod";
 import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
+  PASSWORD_ONLY_WHITESPACE_MESSAGE,
+  PASSWORD_TOO_LONG_MESSAGE,
+  PASSWORD_TOO_SHORT_MESSAGE,
   passwordSchema,
   userNameAndEmailSchema,
 } from "@myself/shared";
+import type { Dictionary } from "@/i18n/dictionary";
 
 /**
  * Form validation for the auth surfaces (S13).
@@ -45,6 +49,20 @@ export interface NewPasswordFormValues {
 }
 
 /**
+ * The two refusals the client's own rules word, and the shared one they mirror (S1).
+ *
+ * The schemas are built once, above any render, so they cannot ask which language the form
+ * is in: they carry a stable marker instead, and `localizeIssue` turns the marker into the
+ * line of the dictionary the form was rendered with. The name marker is the shared
+ * schema's own wording — the shared module owns that rule and does not export the sentence,
+ * so this constant is the contract `localizeIssue` matches; a rewording there fails the
+ * English form test instead of silently rendering the shared English text to a Spanish
+ * reader.
+ */
+const USER_NAME_REQUIRED_MESSAGE = "User name is required";
+const PASSWORD_REQUIRED_MESSAGE = "Password is required";
+
+/**
  * Passwords are never trimmed: the leading/trailing spaces are part of the secret.
  *
  * The sign-in rule is deliberately looser than the shared one (S4): an existing account
@@ -54,7 +72,7 @@ export interface NewPasswordFormValues {
  */
 const signInPasswordSchema = z
   .string()
-  .refine((value) => value.trim().length > 0, "Password is required");
+  .refine((value) => value.trim().length > 0, PASSWORD_REQUIRED_MESSAGE);
 
 const signUpSchema = userNameAndEmailSchema.extend({
   password: passwordSchema,
@@ -78,14 +96,59 @@ const forgotPasswordSchema = userNameAndEmailSchema.pick({ email: true });
  */
 const newPasswordSchema = z.object({ password: passwordSchema });
 
+/**
+ * The dictionary message a shared-schema issue corresponds to (S1).
+ *
+ * The shared schemas are the authority and stay untouched: their messages are English and
+ * are produced for the API and the device write as well as for this form. The client edge
+ * is where they become the sentence the person reading the form can act on, so the rule is
+ * identified here by the field and, for the password, by the shared message constant that
+ * states which bound was broken.
+ *
+ * The shared schema also refuses a blank name and a password made only of whitespace, and
+ * the sign-in form refuses an empty password. Each of the three is matched here and
+ * answered with its dictionary line, so a Spanish form cannot show the shared English
+ * sentence (S1, S7): an issue nobody anticipated still falls back to its own message, which
+ * the English test suite is what keeps honest.
+ */
+function localizeIssue(
+  field: AuthFormField,
+  message: string,
+  dictionary: Dictionary,
+): string {
+  if (field === "email") return dictionary.auth.errors.invalidEmail;
+
+  if (field === "name" && message === USER_NAME_REQUIRED_MESSAGE) {
+    return dictionary.auth.errors.nameRequired;
+  }
+
+  if (field === "password") {
+    if (message === PASSWORD_TOO_SHORT_MESSAGE) {
+      return dictionary.auth.errors.passwordTooShort(PASSWORD_MIN_LENGTH);
+    }
+    if (message === PASSWORD_TOO_LONG_MESSAGE) {
+      return dictionary.auth.errors.passwordTooLong(PASSWORD_MAX_LENGTH);
+    }
+    if (message === PASSWORD_ONLY_WHITESPACE_MESSAGE) {
+      return dictionary.auth.errors.passwordOnlyWhitespace;
+    }
+    if (message === PASSWORD_REQUIRED_MESSAGE) {
+      return dictionary.auth.errors.passwordRequired;
+    }
+  }
+
+  return message;
+}
+
 function toErrors(
   issues: readonly { path: readonly PropertyKey[]; message: string }[],
+  dictionary: Dictionary,
 ): AuthFormErrors {
   const errors: AuthFormErrors = {};
   for (const issue of issues) {
     const field = issue.path[0];
     if (field === "name" || field === "email" || field === "password") {
-      errors[field] ??= issue.message;
+      errors[field] ??= localizeIssue(field, issue.message, dictionary);
     }
   }
   return errors;
@@ -93,10 +156,11 @@ function toErrors(
 
 export function validateSignUpForm(
   values: SignUpFormValues,
+  dictionary: Dictionary,
 ): ValidationResult<SignUpFormValues> {
   const parsed = signUpSchema.safeParse(values);
   if (!parsed.success)
-    return { ok: false, errors: toErrors(parsed.error.issues) };
+    return { ok: false, errors: toErrors(parsed.error.issues, dictionary) };
 
   return {
     ok: true,
@@ -110,10 +174,11 @@ export function validateSignUpForm(
 
 export function validateSignInForm(
   values: SignInFormValues,
+  dictionary: Dictionary,
 ): ValidationResult<SignInFormValues> {
   const parsed = signInSchema.safeParse(values);
   if (!parsed.success)
-    return { ok: false, errors: toErrors(parsed.error.issues) };
+    return { ok: false, errors: toErrors(parsed.error.issues, dictionary) };
 
   return {
     ok: true,
@@ -123,20 +188,22 @@ export function validateSignInForm(
 
 export function validateForgotPasswordForm(
   values: ForgotPasswordFormValues,
+  dictionary: Dictionary,
 ): ValidationResult<ForgotPasswordFormValues> {
   const parsed = forgotPasswordSchema.safeParse(values);
   if (!parsed.success)
-    return { ok: false, errors: toErrors(parsed.error.issues) };
+    return { ok: false, errors: toErrors(parsed.error.issues, dictionary) };
 
   return { ok: true, values: { email: parsed.data.email } };
 }
 
 export function validateNewPasswordForm(
   values: NewPasswordFormValues,
+  dictionary: Dictionary,
 ): ValidationResult<NewPasswordFormValues> {
   const parsed = newPasswordSchema.safeParse(values);
   if (!parsed.success)
-    return { ok: false, errors: toErrors(parsed.error.issues) };
+    return { ok: false, errors: toErrors(parsed.error.issues, dictionary) };
 
   return { ok: true, values: { password: parsed.data.password } };
 }

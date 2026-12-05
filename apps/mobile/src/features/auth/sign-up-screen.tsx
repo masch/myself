@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { AppButton, ScreenContainer, ThemedText } from "@/components";
+import { useLocale } from "@/context/locale-context";
 import { useSession } from "@/context/session-context";
+import { dictionaryFor } from "@/i18n/dictionary";
 import {
   AuthenticationError,
   describeAuthFailure,
@@ -26,6 +28,9 @@ import {
  * the password field — once S8's native module and client IDs exist.
  */
 export function SignUpScreen() {
+  const { locale } = useLocale();
+  const dictionary = dictionaryFor(locale);
+  const copy = dictionary.auth.signUp;
   const { signUp } = useSession();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -37,7 +42,7 @@ export function SignUpScreen() {
   const handleSubmit = async () => {
     if (isSubmitting) return;
 
-    const result = validateSignUpForm({ name, email, password });
+    const result = validateSignUpForm({ name, email, password }, dictionary);
     if (!result.ok) {
       setErrors(result.errors);
       setFormError(null);
@@ -52,8 +57,8 @@ export function SignUpScreen() {
     } catch (error) {
       setFormError(
         error instanceof AuthenticationError
-          ? error.message
-          : describeAuthFailure(null),
+          ? describeAuthFailure(error.failure, dictionary)
+          : describeAuthFailure(null, dictionary),
       );
     } finally {
       setIsSubmitting(false);
@@ -63,30 +68,31 @@ export function SignUpScreen() {
   return (
     <ScreenContainer.Scroll>
       <View style={styles.header}>
-        <ThemedText variant="largeTitle">Create account</ThemedText>
+        <ThemedText variant="largeTitle">{copy.title}</ThemedText>
         <ThemedText variant="body" color={colors.secondaryLabel}>
-          Your practice data stays on this device; the account identifies you to
-          the content service.
+          {copy.subtitle}
         </ThemedText>
       </View>
 
       <AuthField
-        label="Full name"
+        errorId="Full name"
+        label={copy.nameLabel}
         value={name}
         onChangeText={setName}
         error={errors.name}
-        placeholder="Ada Lovelace"
+        placeholder={copy.namePlaceholder}
         autoCapitalize="words"
         autoComplete="name"
         textContentType="name"
       />
 
       <AuthField
-        label="Email address"
+        errorId="Email address"
+        label={copy.emailLabel}
         value={email}
         onChangeText={setEmail}
         error={errors.email}
-        placeholder="you@example.com"
+        placeholder={copy.emailPlaceholder}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
@@ -95,11 +101,12 @@ export function SignUpScreen() {
       />
 
       <AuthField
-        label="Password"
+        errorId="Password"
+        label={copy.passwordLabel}
         value={password}
         onChangeText={setPassword}
         error={errors.password}
-        placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
+        placeholder={copy.passwordPlaceholder(PASSWORD_MIN_LENGTH)}
         secureTextEntry
         autoCapitalize="none"
         autoComplete="new-password"
@@ -118,7 +125,7 @@ export function SignUpScreen() {
       ) : null}
 
       <AppButton
-        title={isSubmitting ? "Creating account…" : "Create account"}
+        title={isSubmitting ? copy.submitting : copy.submit}
         variant="primary"
         disabled={isSubmitting}
         onPress={handleSubmit}
@@ -126,8 +133,8 @@ export function SignUpScreen() {
 
       <AuthSwitchLink
         href="/sign-in"
-        prompt="Already have an account?"
-        label="Sign in"
+        prompt={copy.haveAccountPrompt}
+        label={copy.signInAction}
       />
     </ScreenContainer.Scroll>
   );

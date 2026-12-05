@@ -7,6 +7,7 @@ import {
   type GoogleControlContainer,
   type GoogleIdTokenProvider,
   type GoogleSignInControlHandlers,
+  type GoogleSignInErrorKind,
 } from "./google-id-token-provider.contract";
 
 /**
@@ -157,7 +158,9 @@ function loadGoogleIdentityServices(): Promise<GoogleIdentityServices> {
 
     const fail = (message: string) => {
       loading = null;
-      reject(new GoogleSignInError(message));
+      // The script itself did not arrive: its own kind, because "check your connection" is
+      // not the advice a browser that will not show a window needs (S1, S7).
+      reject(new GoogleSignInError(message, "could-not-load"));
     };
 
     const script = document.createElement("script");
@@ -213,8 +216,10 @@ export function requestIdTokenWith(
       disarm();
       action();
     };
-    const refuse = (message: string) =>
-      settle(() => reject(new GoogleSignInError(message)));
+    const refuse = (
+      message: string,
+      kind: GoogleSignInErrorKind = "unusable",
+    ) => settle(() => reject(new GoogleSignInError(message, kind)));
 
     gis.accounts.id.initialize({
       client_id: clientId,
@@ -224,7 +229,7 @@ export function requestIdTokenWith(
           settle(() => resolve(credential));
           return;
         }
-        refuse(GOOGLE_SIGN_IN_CLOSED);
+        refuse(GOOGLE_SIGN_IN_CLOSED, "cancelled");
       },
     });
 
@@ -237,11 +242,11 @@ export function requestIdTokenWith(
       // Anything at all means a window is real: stop guarding against silence.
       disarm();
       if (moment?.isNotDisplayed?.()) {
-        refuse(GOOGLE_SIGN_IN_NOT_SHOWN);
+        refuse(GOOGLE_SIGN_IN_NOT_SHOWN, "not-shown");
         return;
       }
       if (moment?.isSkippedMoment?.() || moment?.isDismissedMoment?.()) {
-        refuse(GOOGLE_SIGN_IN_CLOSED);
+        refuse(GOOGLE_SIGN_IN_CLOSED, "cancelled");
       }
     });
   });
@@ -294,7 +299,9 @@ export function mountControlWith(
         handlers.onCredential(credential);
         return;
       }
-      handlers.onRefusal(new GoogleSignInError(GOOGLE_SIGN_IN_CLOSED));
+      handlers.onRefusal(
+        new GoogleSignInError(GOOGLE_SIGN_IN_CLOSED, "cancelled"),
+      );
     },
   });
 
@@ -369,7 +376,10 @@ export function createGoogleIdTokenProvider(
           handlers.onRefusal(
             error instanceof GoogleSignInError
               ? error
-              : new GoogleSignInError(GOOGLE_SIGN_IN_COULD_NOT_LOAD),
+              : new GoogleSignInError(
+                  GOOGLE_SIGN_IN_COULD_NOT_LOAD,
+                  "could-not-load",
+                ),
           );
         },
       );

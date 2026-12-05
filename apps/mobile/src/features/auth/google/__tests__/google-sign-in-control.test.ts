@@ -217,6 +217,9 @@ describe("the control Google draws (S4)", () => {
     expect(sink.refusals.map((error) => error.message)).toEqual([
       GOOGLE_SIGN_IN_CLOSED,
     ]);
+    // Answered without a credential is the window the person closed, which the screen tells
+    // with its own cancelled line rather than with this English sentence (S1).
+    expect(sink.refusals.map((error) => error.kind)).toEqual(["cancelled"]);
   });
 
   it("does not treat One Tap as the entry point", () => {
@@ -380,6 +383,11 @@ describe("the rendered Google control in a browser (S4)", () => {
 
       expect(sink.refusals.map((error) => error.message)).toEqual([
         GOOGLE_SIGN_IN_COULD_NOT_LOAD,
+      ]);
+      // A script that never loaded is its own kind: the screen tells it with the line about
+      // checking the connection, not the generic refusal (S1, S7).
+      expect(sink.refusals.map((error) => error.kind)).toEqual([
+        "could-not-load",
       ]);
       expect(container.nodes).toEqual([]);
       dispose();
