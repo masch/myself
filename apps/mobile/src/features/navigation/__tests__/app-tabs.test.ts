@@ -32,7 +32,19 @@ describe("canRenderTabBar", () => {
 
   it("renders when the role may see the focused tab", () => {
     expect(canRenderTabBar(["(tabs)", "barter"], ADMIN_ROLE)).toBe(true);
+    // The producer's tabs are the gondola and settings, so both are states it may be handed.
     expect(canRenderTabBar(["(tabs)", "barter"], PRODUCER_ROLE)).toBe(true);
+    expect(canRenderTabBar(["(tabs)", "settings"], PRODUCER_ROLE)).toBe(true);
+  });
+
+  it("refuses the producer a tab that is not its own", () => {
+    // The other direction of the same row: a producer that lands on `/` or follows another
+    // tab's URL focuses a hidden tab, which is the state the navigator must not receive.
+    for (const tab of ["index", "practice", "readings"]) {
+      expect(`${tab}:${canRenderTabBar(["(tabs)", tab], PRODUCER_ROLE)}`).toBe(
+        `${tab}:false`,
+      );
+    }
   });
 
   it("never refuses a screen the matrix allows", () => {

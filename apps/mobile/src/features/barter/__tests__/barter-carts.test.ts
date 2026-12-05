@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import {
   createBarterStore,
   PRODUCER_IDS,
@@ -9,6 +16,7 @@ import {
   getMatchActionAvailability,
   getCounterOfferCandidates,
 } from "../inbox-utils";
+import { restoreFakeWindow } from "./fake-window";
 
 const VERMUT = PRODUCER_IDS.VERMUT;
 const QUESO = PRODUCER_IDS.QUESO;
@@ -38,6 +46,10 @@ afterEach(() => {
   }
   savedGlobals.clear();
 });
+
+// These tests take `window` away on purpose; hand the process its own back
+// before anything else runs (see `fake-window.ts`).
+afterAll(restoreFakeWindow);
 
 describe("createTradeProposal with carts (issue #162)", () => {
   let store: BarterStore;

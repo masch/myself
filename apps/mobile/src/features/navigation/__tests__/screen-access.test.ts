@@ -95,7 +95,7 @@ describe("decideScreenAccess — the authenticated tree's guard", () => {
     }
   });
 
-  it("redirects a plain user away from the barter tab", () => {
+  it("redirects the ordinary role away from the barter tab", () => {
     // Barter is a tab now, so the tab bar hides it — but a URL reaches a tab without the
     // tab bar, and that is what the guard exists for. The decision is asserted, not the
     // wiring: the authenticated tree mounts this guard beside the navigator.
@@ -108,6 +108,21 @@ describe("decideScreenAccess — the authenticated tree's guard", () => {
     expect(
       decideScreenAccess(SCREEN_ACCESS, ["(tabs)", "barter"], PRODUCER_ROLE),
     ).toEqual({ kind: "stay", screen: "barter" });
+  });
+
+  it("sends the producer to its first tab from a tab it may not see", () => {
+    // The producer's rows are the gondola's plus settings, and the fallback resolves a refusal
+    // with the same matrix — declaration order makes that the gondola, not `/`. Asking the
+    // matrix for the target is what keeps this redirect from looping.
+    for (const tab of ["index", "practice", "readings"]) {
+      expect(
+        decideScreenAccess(SCREEN_ACCESS, ["(tabs)", tab], PRODUCER_ROLE),
+      ).toEqual({ kind: "redirect", screen: "barter" });
+    }
+    // Settings is allowed, because it is the only surface that can end a session.
+    expect(
+      decideScreenAccess(SCREEN_ACCESS, ["(tabs)", "settings"], PRODUCER_ROLE),
+    ).toEqual({ kind: "stay", screen: "settings" });
   });
 
   it("resolves a nested route to the row written with its placeholder", () => {
@@ -123,7 +138,8 @@ describe("decideScreenAccess — the authenticated tree's guard", () => {
 
   it("denies the ordinary role the trade screens the gondola denies it", () => {
     // The gondola is closed to `user`; the screens it opens must be closed too, or the row
-    // above becomes a promise the verdict below breaks.
+    // above becomes a promise the verdict below breaks. The producer owns both, so its own
+    // refusal is the other way round and lives in the tab cases above.
     for (const segments of [["barter-inbox"], ["barter-trade", "trade-7"]]) {
       const decision = decideScreenAccess(SCREEN_ACCESS, segments, USER_ROLE);
       expect(`${segments.join("/")}:${JSON.stringify(decision)}`).toBe(
