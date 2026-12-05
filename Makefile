@@ -410,17 +410,29 @@ api-db-migrate-remote: ## Apply Drizzle migrations to remote database
 	fi
 
 .PHONY: stg-api-db-seed
-stg-api-db-seed: ## Seed the staging database (needs TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
-	@echo "seeding ENVIRONMENT=staging, database $(TURSO_DB_STAGING)"
-	@ENVIRONMENT=staging $(MAKE) -s api-db-seed-remote
+stg-api-db-seed: ## Seed the staging database, asking for the seed passwords instead of taking them on the command line
+	@test -n "$${TURSO_DATABASE_URL:-}" -a -n "$${TURSO_AUTH_TOKEN:-}" || { echo "ERROR: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to the staging database; this target never falls back to a local file"; exit 2; }
+	@admin="$${ADMIN_USER_PASSWORD:-}"; producer="$${PRODUCER_USER_PASSWORD:-}"; \
+	if [ -z "$$admin" ]; then read -rsp "ADMIN_USER_PASSWORD (enter to skip): " admin || true; echo; fi; \
+	if [ -z "$$producer" ]; then read -rsp "PRODUCER_USER_PASSWORD (enter to skip): " producer || true; echo; fi; \
+	echo "seeding ENVIRONMENT=staging, database $(TURSO_DB_STAGING)"; \
+	ENVIRONMENT=staging TURSO_DATABASE_URL="$$TURSO_DATABASE_URL" TURSO_AUTH_TOKEN="$$TURSO_AUTH_TOKEN" \
+		ADMIN_USER_PASSWORD="$$admin" PRODUCER_USER_PASSWORD="$$producer" \
+		$(MAKE) -s api-db-seed-remote
 
 .PHONY: api-db-seed-staging
 api-db-seed-staging: stg-api-db-seed ## Alias for stg-api-db-seed
 
 .PHONY: prd-api-db-seed
-prd-api-db-seed: ## Seed the production database (needs TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
-	@echo "seeding ENVIRONMENT=production, database $(TURSO_DB_PRODUCTION)"
-	@ENVIRONMENT=production $(MAKE) -s api-db-seed-remote
+prd-api-db-seed: ## Seed the production database, asking for the seed passwords instead of taking them on the command line
+	@test -n "$${TURSO_DATABASE_URL:-}" -a -n "$${TURSO_AUTH_TOKEN:-}" || { echo "ERROR: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to the production database; this target never falls back to a local file"; exit 2; }
+	@admin="$${ADMIN_USER_PASSWORD:-}"; producer="$${PRODUCER_USER_PASSWORD:-}"; \
+	if [ -z "$$admin" ]; then read -rsp "ADMIN_USER_PASSWORD (enter to skip): " admin || true; echo; fi; \
+	if [ -z "$$producer" ]; then read -rsp "PRODUCER_USER_PASSWORD (enter to skip): " producer || true; echo; fi; \
+	echo "seeding ENVIRONMENT=production, database $(TURSO_DB_PRODUCTION)"; \
+	ENVIRONMENT=production TURSO_DATABASE_URL="$$TURSO_DATABASE_URL" TURSO_AUTH_TOKEN="$$TURSO_AUTH_TOKEN" \
+		ADMIN_USER_PASSWORD="$$admin" PRODUCER_USER_PASSWORD="$$producer" \
+		$(MAKE) -s api-db-seed-remote
 
 .PHONY: api-db-seed-production
 api-db-seed-production: prd-api-db-seed ## Alias for prd-api-db-seed
