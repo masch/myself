@@ -409,6 +409,22 @@ api-db-migrate-remote: ## Apply Drizzle migrations to remote database
 		exit 1; \
 	fi
 
+.PHONY: stg-api-db-seed
+stg-api-db-seed: ## Seed the staging database (needs TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
+	@echo "seeding ENVIRONMENT=staging, database $(TURSO_DB_STAGING)"
+	@ENVIRONMENT=staging $(MAKE) -s api-db-seed-remote
+
+.PHONY: api-db-seed-staging
+api-db-seed-staging: stg-api-db-seed ## Alias for stg-api-db-seed
+
+.PHONY: prd-api-db-seed
+prd-api-db-seed: ## Seed the production database (needs TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
+	@echo "seeding ENVIRONMENT=production, database $(TURSO_DB_PRODUCTION)"
+	@ENVIRONMENT=production $(MAKE) -s api-db-seed-remote
+
+.PHONY: api-db-seed-production
+api-db-seed-production: prd-api-db-seed ## Alias for prd-api-db-seed
+
 .PHONY: api-db-seed-remote
 api-db-seed-remote: ## Seed default data in remote Turso database (idempotent)
 	@url="$${TURSO_DATABASE_URL:-}"; token="$${TURSO_AUTH_TOKEN:-}"; \
