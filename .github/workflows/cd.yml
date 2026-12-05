@@ -117,6 +117,29 @@ jobs:
         if: ${{ env.EXPO_TOKEN != '' }}
         run: make stg-mobile-deploy
 
+      - name: Verify the deployed staging web bundle points at this environment's API
+        run: |
+          # `EXPO_PUBLIC_*` is substituted only where the source names it literally; a bundle
+          # that still carries the name fell back to the built-in default
+          # (http://localhost:8787) and no browser on this environment can sign in. Asking the
+          # published bundle is the only check that sees what actually shipped.
+          web="$(make -s print-web-staging-url)"
+          api="$(make -s print-api-staging-url)"
+          html="$(curl -fsS "$web/" || true)"
+          if [ -z "$html" ]; then echo "::error::the deployed web does not answer at $web"; exit 1; fi
+          asset="$(printf '%s' "$html" | grep -oE '/_expo/static/js/[^"]+\.js' | head -1)"
+          if [ -z "$asset" ]; then echo "::error::no bundle found at $web"; exit 1; fi
+          echo "bundle: $web$asset"
+          curl -fsS "$web$asset" > /tmp/bundle.js || { echo "::error::the bundle could not be downloaded"; exit 1; }
+          # The name itself is legitimate — it is the key of the object that names the value.
+          # What matters is the value: a bundle built without it falls back to the default
+          # (http://localhost:8787), and that is what the check below rules out.
+          if ! grep -q "$api" /tmp/bundle.js; then
+            echo "::error::the bundle does not name $api — it was built without EXPO_PUBLIC_API_URL and will call the built-in default"
+            exit 1
+          fi
+          echo "bundle OK: names $api"
+
   deploy_api_staging:
     name: "Staging: Deploy API (Cloudflare)"
     needs: [changes]
@@ -199,6 +222,27 @@ jobs:
           cat /tmp/health-body
           exit 1
 
+      - name: Verify the deployed staging API accepts the staging web origin
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          # A deployed API with no CORS_ALLOWED_ORIGINS for this environment answers 403 to
+          # every browser request while /health stays green — the sign-in fails with a
+          # cross-origin error that names nothing useful. Ask the question the browser asks.
+          api="$(make -s print-api-staging-url)"
+          web="$(make -s print-web-staging-url)"
+          echo "preflight $api/api/auth/get-session from $web"
+          headers="$(curl -s -D - -o /dev/null -X OPTIONS \
+            -H "Origin: $web" \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type' \
+            "$api/api/auth/get-session" | tr -d '\r' || true)"
+          if ! printf '%s' "$headers" | grep -qi "^access-control-allow-origin: ${web}$"; then
+            echo "::error::the deployed API does not accept $web — set CORS_ALLOWED_ORIGINS on the staging Worker to that origin"
+            printf '%s\n' "$headers" | head -20
+            exit 1
+          fi
+          echo "preflight OK: $web is allowed"
+
   deploy_mobile_production:
     name: "Production: Deploy Mobile Web (EAS)"
     needs: [changes]
@@ -251,6 +295,29 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         if: ${{ env.EXPO_TOKEN != '' }}
         run: make prd-mobile-deploy
+
+      - name: Verify the deployed production web bundle points at this environment's API
+        run: |
+          # `EXPO_PUBLIC_*` is substituted only where the source names it literally; a bundle
+          # that still carries the name fell back to the built-in default
+          # (http://localhost:8787) and no browser on this environment can sign in. Asking the
+          # published bundle is the only check that sees what actually shipped.
+          web="$(make -s print-web-production-url)"
+          api="$(make -s print-api-production-url)"
+          html="$(curl -fsS "$web/" || true)"
+          if [ -z "$html" ]; then echo "::error::the deployed web does not answer at $web"; exit 1; fi
+          asset="$(printf '%s' "$html" | grep -oE '/_expo/static/js/[^"]+\.js' | head -1)"
+          if [ -z "$asset" ]; then echo "::error::no bundle found at $web"; exit 1; fi
+          echo "bundle: $web$asset"
+          curl -fsS "$web$asset" > /tmp/bundle.js || { echo "::error::the bundle could not be downloaded"; exit 1; }
+          # The name itself is legitimate — it is the key of the object that names the value.
+          # What matters is the value: a bundle built without it falls back to the default
+          # (http://localhost:8787), and that is what the check below rules out.
+          if ! grep -q "$api" /tmp/bundle.js; then
+            echo "::error::the bundle does not name $api — it was built without EXPO_PUBLIC_API_URL and will call the built-in default"
+            exit 1
+          fi
+          echo "bundle OK: names $api"
 
   deploy_api_production:
     name: "Production: Deploy API (Cloudflare)"
@@ -332,3 +399,24 @@ jobs:
           echo "::error::the deployed API does not answer: last body was"
           cat /tmp/health-body
           exit 1
+
+      - name: Verify the deployed production API accepts the production web origin
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          # A deployed API with no CORS_ALLOWED_ORIGINS for this environment answers 403 to
+          # every browser request while /health stays green — the sign-in fails with a
+          # cross-origin error that names nothing useful. Ask the question the browser asks.
+          api="$(make -s print-api-production-url)"
+          web="$(make -s print-web-production-url)"
+          echo "preflight $api/api/auth/get-session from $web"
+          headers="$(curl -s -D - -o /dev/null -X OPTIONS \
+            -H "Origin: $web" \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type' \
+            "$api/api/auth/get-session" | tr -d '\r' || true)"
+          if ! printf '%s' "$headers" | grep -qi "^access-control-allow-origin: ${web}$"; then
+            echo "::error::the deployed API does not accept $web — set CORS_ALLOWED_ORIGINS on the production Worker to that origin"
+            printf '%s\n' "$headers" | head -20
+            exit 1
+          fi
+          echo "preflight OK: $web is allowed"

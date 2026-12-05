@@ -287,6 +287,11 @@ mobile-expo-whoami: ## Show current Expo CLI authenticated user
 
 EAS_CLI_VERSION    ?= 20.1.0
 API_STAGING_URL    ?= https://myself-api-staging.impenetrable-connect.workers.dev
+# The origin the web is served from, which is what the API has to accept: a deployed API
+# without it in CORS_ALLOWED_ORIGINS answers 403 to every browser request, and the bundle
+# check below needs it too. Declared next to the API URLs because the pair must agree.
+WEB_STAGING_URL    ?= https://myself--staging.expo.app
+WEB_PRODUCTION_URL ?=
 API_PRODUCTION_URL ?= https://myself-api.impenetrable-connect.workers.dev
 
 .PHONY: mobile-eas-whoami
@@ -523,6 +528,16 @@ api-db-shell-production: prd-api-db-shell ## Alias for prd-api-db-shell
 .PHONY: print-api-staging-url
 print-api-staging-url: ## Print the deployed staging API URL (CI health checks)
 	@echo $(API_STAGING_URL)
+
+.PHONY: print-web-staging-url
+print-web-staging-url: ## Print the staging web URL (CI checks)
+	@test -n "$(WEB_STAGING_URL)" || { echo "ERROR: WEB_STAGING_URL is not set"; exit 2; }
+	@echo $(WEB_STAGING_URL)
+
+.PHONY: print-web-production-url
+print-web-production-url: ## Print the production web URL (CI checks)
+	@test -n "$(WEB_PRODUCTION_URL)" || { echo "ERROR: WEB_PRODUCTION_URL is not set — declare the production web origin before deploying there"; exit 2; }
+	@echo $(WEB_PRODUCTION_URL)
 
 .PHONY: print-api-production-url
 print-api-production-url: ## Print the deployed production API URL (CI health checks)
