@@ -27,19 +27,24 @@ export function adminCredentials(): { email: string; password: string } {
  * The waits are on the form itself rather than on a timeout: filling a field that is not
  * on screen yet would race the database-and-session bootstrap that runs before the gate
  * decides which tree to render.
+ *
+ * The labels are the Spanish ones the app renders by default (S3, S5): the sign-in copy
+ * lives in the dictionary (`auth.signIn.emailLabel`, `passwordLabel`, `submit`), and a
+ * browser with no stored preference opens in Spanish, which is exactly the browser these
+ * specs create. `exact` keeps `Email` from also matching a label that merely contains it.
  */
 export async function signInAsAdmin(page: Page): Promise<void> {
   const { email, password } = adminCredentials();
 
   await page.goto("/sign-in");
-  const emailInput = page.getByLabel("Email address");
+  const emailInput = page.getByLabel("Email", { exact: true });
   await expect(emailInput).toBeVisible({ timeout: 15000 });
   await emailInput.fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
 
   // The gate swaps the tree, so the form leaving is the sign-in landing.
-  await expect(page.getByLabel("Email address")).toHaveCount(0, {
+  await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0, {
     timeout: 15000,
   });
 }

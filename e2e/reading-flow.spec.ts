@@ -33,10 +33,10 @@ test.describe("E2E Browser Meditation Reading Flow", () => {
 
     // The authenticated tree is not registered while there is no session (S13), so the
     // URL the browser asked for resolves to the sign-in form instead.
-    await expect(page.getByLabel("Email address")).toBeVisible({
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByLabel("Password")).toBeVisible();
+    await expect(page.getByLabel("Contraseña", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Add new reading" }),
     ).toHaveCount(0);
@@ -59,7 +59,7 @@ test.describe("E2E Browser Meditation Reading Flow", () => {
     await expect(
       page.getByRole("tabpanel", { name: "Meditation Readings" }),
     ).toBeVisible({ timeout: 15000 });
-    await expect(page.getByLabel("Email address")).toHaveCount(0);
+    await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
   });
 
   test("creates a new meditation reading via browser UI and persists to backend DB", async ({
