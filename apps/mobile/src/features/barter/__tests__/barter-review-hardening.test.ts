@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import type { ProductPackage, TradeMatch } from "@myself/shared";
 import {
   createBarterStore,
@@ -8,6 +15,7 @@ import {
   primaryOfferedPackageId,
   primaryTargetPackageId,
 } from "../barter-store";
+import { installFakeWindow, restoreFakeWindow } from "./fake-window";
 import { FIXTURE_PACKAGES } from "./fixture-packages";
 import { getCounterOfferCandidates } from "../inbox-utils";
 
@@ -47,7 +55,7 @@ beforeEach(() => {
   for (const key of ["window", "localStorage", "BroadcastChannel"]) {
     saved.set(key, (globalThis as Record<string, unknown>)[key]);
   }
-  (globalThis as Record<string, unknown>).window = { location: { search: "" } };
+  installFakeWindow();
   (globalThis as Record<string, unknown>).localStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => {
@@ -66,6 +74,9 @@ afterEach(() => {
     (globalThis as Record<string, unknown>)[key] = value;
   }
 });
+
+// The borrowed window must be the process's own again for every later file.
+afterAll(restoreFakeWindow);
 
 function seedStore() {
   const store = createBarterStore({

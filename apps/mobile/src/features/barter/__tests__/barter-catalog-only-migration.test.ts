@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import {
   createBarterStore,
   PRODUCER_IDS,
@@ -6,6 +13,7 @@ import {
   primaryOfferedPackageId,
   primaryTargetPackageId,
 } from "../barter-store";
+import { installFakeWindow, restoreFakeWindow } from "./fake-window";
 
 /**
  * Pins S2 on the path a user actually reaches: a stored install written before the
@@ -104,7 +112,7 @@ beforeEach(() => {
   for (const key of ["window", "localStorage", "BroadcastChannel"]) {
     saved.set(key, (globalThis as Record<string, unknown>)[key]);
   }
-  (globalThis as Record<string, unknown>).window = { location: { search: "" } };
+  installFakeWindow();
   (globalThis as Record<string, unknown>).localStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
@@ -120,6 +128,9 @@ afterEach(() => {
     (globalThis as Record<string, unknown>)[key] = value;
   }
 });
+
+// The borrowed window must be the process's own again for every later file.
+afterAll(restoreFakeWindow);
 
 function boot(raw: unknown) {
   storage.set(STORAGE_KEY, JSON.stringify(raw));

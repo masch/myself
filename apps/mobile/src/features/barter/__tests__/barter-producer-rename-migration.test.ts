@@ -1,9 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import {
   createBarterStore,
   PRODUCER_IDS,
   SEED_PACKAGES,
 } from "../barter-store";
+import { installFakeWindow, restoreFakeWindow } from "./fake-window";
 
 /** The key the barter store persists its own state under. */
 const STORAGE_KEY = "p2p_barter_poc_state_v1";
@@ -44,7 +52,7 @@ beforeEach(() => {
   for (const key of ["window", "localStorage", "BroadcastChannel"]) {
     saved.set(key, (globalThis as Record<string, unknown>)[key]);
   }
-  (globalThis as Record<string, unknown>).window = { location: { search: "" } };
+  installFakeWindow();
   (globalThis as Record<string, unknown>).localStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => {
@@ -63,6 +71,9 @@ afterEach(() => {
     (globalThis as Record<string, unknown>)[key] = value;
   }
 });
+
+// The borrowed window must be the process's own again for every later file.
+afterAll(restoreFakeWindow);
 
 describe("producer rename migration on the paths a user can reach", () => {
   it("migrates the payload of a tab still running the previous bundle", () => {
@@ -93,9 +104,7 @@ describe("producer rename migration on the paths a user can reach", () => {
   });
 
   it("resolves a link already handed out that still names the former id", () => {
-    (globalThis as Record<string, unknown>).window = {
-      location: { search: "?producerId=prod-queso" },
-    };
+    installFakeWindow({ search: "?producerId=prod-queso" });
 
     expect(createBarterStore({}).getState().activeProducerId).toBe(
       PRODUCER_IDS.QUESO,
