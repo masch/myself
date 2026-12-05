@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { dictionaryFor } from "@/i18n/dictionary";
 import {
+  localizeIssue,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  validateForgotPasswordForm,
   validateNewPasswordForm,
   validateSignInForm,
   validateSignUpForm,
@@ -199,6 +203,19 @@ describe("auth form validation (S13)", () => {
     });
   });
 
+  describe("the address of the reset request (S2, S13)", () => {
+    it("words a malformed address from the dictionary, as it always did", () => {
+      // The forgot-password form shares the address rule, so it reads the same line; the
+      // rule is now found from the issue instead of from the sentence (S1).
+      expect(
+        errorsOf(validateForgotPasswordForm({ email: "nope" }, spanish)),
+      ).toEqual({ email: spanish.auth.errors.invalidEmail });
+      expect(
+        validateForgotPasswordForm({ email: "  me@example.com " }, spanish),
+      ).toEqual({ ok: true, values: { email: "me@example.com" } });
+    });
+  });
+
   describe("the copy the form renders (S1)", () => {
     it("tells a Spanish reader what rule the password broke", () => {
       expect(
@@ -277,6 +294,159 @@ describe("auth form validation (S13)", () => {
           ),
         ),
       ).toEqual({ password: "La contraseña es obligatoria" });
+    });
+
+    it("reads the rule from the issue, never from the sentence that words it", () => {
+      // S1: the shared kernel is free to reword its English sentences — a rewording that
+      // keeps the English test in step must not turn a Spanish form back into English.
+      expect(
+        localizeIssue(
+          "name",
+          {
+            code: "too_small",
+            minimum: 1,
+            message: "Please tell us your name",
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.nameRequired);
+      expect(
+        localizeIssue(
+          "password",
+          {
+            code: "too_small",
+            minimum: PASSWORD_MIN_LENGTH,
+            message: "A longer secret, please",
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.passwordTooShort(PASSWORD_MIN_LENGTH));
+      expect(
+        localizeIssue(
+          "password",
+          {
+            code: "too_big",
+            maximum: PASSWORD_MAX_LENGTH,
+            message: "A shorter secret, please",
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.passwordTooLong(PASSWORD_MAX_LENGTH));
+      expect(
+        localizeIssue(
+          "password",
+          {
+            code: "custom",
+            input: "        ",
+            message: "That is not a password",
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.passwordOnlyWhitespace);
+      expect(
+        localizeIssue(
+          "password",
+          {
+            code: "custom",
+            params: { rule: "passwordRequired" },
+            message: "That is not a password",
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.passwordRequired);
+    });
+
+    it("gives a rule the dictionary has no line for its own neutral line (S2)", () => {
+      // A future password bound: the message matches no rule of this form, and it must not
+      // be rendered as the min-length sentence of another rule.
+      const futurePasswordBound = localizeIssue(
+        "password",
+        {
+          code: "too_small",
+          minimum: PASSWORD_MIN_LENGTH + 4,
+          message: spanish.auth.errors.passwordTooShort(PASSWORD_MIN_LENGTH),
+        },
+        spanish,
+      );
+      expect(futurePasswordBound).toBe(
+        spanish.auth.errors.invalidValue.password,
+      );
+      expect(futurePasswordBound).not.toBe(
+        spanish.auth.errors.passwordTooShort(PASSWORD_MIN_LENGTH),
+      );
+
+      // A future name rule (a minimum length, not "required").
+      const futureNameRule = localizeIssue(
+        "name",
+        {
+          code: "too_small",
+          minimum: 3,
+          message: spanish.auth.errors.nameRequired,
+        },
+        spanish,
+      );
+      expect(futureNameRule).toBe(spanish.auth.errors.invalidValue.name);
+      expect(futureNameRule).not.toBe(spanish.auth.errors.nameRequired);
+
+      // A refinement of the shared password schema that is not the whitespace rule: the
+      // value it refused does carry a secret, so it is not that rule's sentence either.
+      expect(
+        localizeIssue(
+          "password",
+          {
+            code: "custom",
+            input: "a-long-password",
+            message: spanish.auth.errors.passwordOnlyWhitespace,
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.invalidValue.password);
+    });
+
+    it("never labels a non-address email rule a malformed address (S2)", () => {
+      // An email issue that is not "this is not an address": a reserved-domain rule, a
+      // length bound, anything. The field is known; the rule is not one the dictionary has
+      // a sentence for, so it gets the field's neutral line instead of the address line.
+      expect(
+        localizeIssue(
+          "email",
+          {
+            code: "invalid_format",
+            format: "url",
+            message: english.auth.errors.invalidEmail,
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.invalidValue.email);
+      expect(
+        localizeIssue(
+          "email",
+          {
+            code: "too_big",
+            maximum: 254,
+            message: spanish.auth.errors.invalidEmail,
+          },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.invalidValue.email);
+    });
+
+    it("keeps an unmapped issue in the active language", () => {
+      // The last thing a neutral line may do is echo the shared English sentence.
+      expect(
+        localizeIssue(
+          "email",
+          { code: "too_small", minimum: 5, message: "Invalid email address" },
+          spanish,
+        ),
+      ).toBe(spanish.auth.errors.invalidValue.email);
+      expect(
+        localizeIssue(
+          "email",
+          { code: "too_small", minimum: 5, message: "Invalid email address" },
+          english,
+        ),
+      ).toBe(english.auth.errors.invalidValue.email);
     });
 
     it("tells a Spanish reader when the password is only whitespace", () => {

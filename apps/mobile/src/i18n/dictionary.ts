@@ -125,6 +125,14 @@ export const es = {
       nameRequired: "El nombre es obligatorio",
       passwordRequired: "La contraseña es obligatoria",
       passwordOnlyWhitespace: "La contraseña no puede tener solo espacios.",
+      // One neutral line per field (S2): a rule of this field that the dictionary has no
+      // sentence for says the value is not valid, in this language, instead of borrowing
+      // the sentence of a rule that refused something else.
+      invalidValue: {
+        name: "El nombre no es válido.",
+        email: "El email no es válido.",
+        password: "La contraseña no es válida.",
+      },
       googleCancelled:
         "La ventana de Google se cerró antes de terminar. Probá de nuevo o usá tu email y contraseña.",
       googleNotShown:
@@ -256,6 +264,11 @@ export const en: Dictionary = {
       nameRequired: "User name is required",
       passwordRequired: "Password is required",
       passwordOnlyWhitespace: "Password cannot be only whitespace.",
+      invalidValue: {
+        name: "Name is not valid.",
+        email: "Email address is not valid.",
+        password: "Password is not valid.",
+      },
       googleCancelled:
         "The Google sign-in window was closed before it finished. Try again, or use your email and password.",
       googleNotShown:
