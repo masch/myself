@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { AppButton, ScreenContainer, ThemedText } from "@/components";
+import { useLocale } from "@/context/locale-context";
+import { dictionaryFor } from "@/i18n/dictionary";
 import { passwordResetService } from "@/infrastructure/auth/password-reset-service-instance";
 import { describeAuthFailure } from "@/infrastructure/auth/session-service";
 import type {
@@ -29,6 +31,9 @@ export interface ForgotPasswordScreenProps {
 export function ForgotPasswordScreen({
   service = passwordResetService,
 }: ForgotPasswordScreenProps) {
+  const { locale } = useLocale();
+  const dictionary = dictionaryFor(locale);
+  const copy = dictionary.auth.forgotPassword;
   const [email, setEmail] = useState("");
   const [errors, setErrors] = useState<AuthFormErrors>({});
   const [outcome, setOutcome] = useState<PasswordResetRequestOutcome | null>(
@@ -39,7 +44,7 @@ export function ForgotPasswordScreen({
   const handleSubmit = async () => {
     if (isSubmitting) return;
 
-    const result = validateForgotPasswordForm({ email });
+    const result = validateForgotPasswordForm({ email }, dictionary);
     if (!result.ok) {
       setErrors(result.errors);
       setOutcome(null);
@@ -50,12 +55,15 @@ export function ForgotPasswordScreen({
     setOutcome(null);
     setIsSubmitting(true);
     try {
-      setOutcome(await service.request(result.values.email));
+      setOutcome(await service.request(result.values.email, dictionary));
     } catch {
       // The service maps every answer it can see to an outcome, so a rejection is a
       // defect, not a case it models. Left uncaught it rejects the press with nothing
       // rendered and the person is on a form that did nothing.
-      setOutcome({ status: "failed", message: describeAuthFailure(null) });
+      setOutcome({
+        status: "failed",
+        message: describeAuthFailure(null, dictionary),
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -64,18 +72,19 @@ export function ForgotPasswordScreen({
   return (
     <ScreenContainer.Scroll>
       <View style={styles.header}>
-        <ThemedText variant="largeTitle">Reset your password</ThemedText>
+        <ThemedText variant="largeTitle">{copy.title}</ThemedText>
         <ThemedText variant="body" color={colors.secondaryLabel}>
-          We can email you a link to choose a new password.
+          {copy.subtitle}
         </ThemedText>
       </View>
 
       <AuthField
-        label="Email address"
+        errorId="Email address"
+        label={copy.emailLabel}
         value={email}
         onChangeText={setEmail}
         error={errors.email}
-        placeholder="you@example.com"
+        placeholder={copy.emailPlaceholder}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
@@ -90,8 +99,7 @@ export function ForgotPasswordScreen({
           color={colors.secondaryLabel}
           testID="reset-request-sent"
         >
-          If an account exists for that address, we have emailed a link to
-          choose a new password. The link expires in an hour.
+          {copy.sent}
         </ThemedText>
       ) : null}
 
@@ -116,7 +124,7 @@ export function ForgotPasswordScreen({
       ) : null}
 
       <AppButton
-        title={isSubmitting ? "Sending…" : "Send reset link"}
+        title={isSubmitting ? copy.submitting : copy.submit}
         variant="primary"
         disabled={isSubmitting}
         onPress={handleSubmit}
@@ -124,8 +132,8 @@ export function ForgotPasswordScreen({
 
       <AuthSwitchLink
         href="/sign-in"
-        prompt="Remembered your password?"
-        label="Sign in"
+        prompt={copy.rememberedPrompt}
+        label={copy.signInAction}
       />
     </ScreenContainer.Scroll>
   );

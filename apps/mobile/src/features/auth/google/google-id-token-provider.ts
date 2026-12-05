@@ -32,9 +32,10 @@ export const googleIdTokenProvider: GoogleIdTokenProvider = {
   /**
    * Never reached by a rendered control — nothing here reports `available` — and it
    * refuses rather than resolves an empty string, so a caller that ignores `available`
-   * fails loudly with the reason instead of sending Google an empty token.
+   * fails loudly with the reason instead of sending Google an empty token. There is no
+   * platform to ask and nothing to retry, which is the `unusable` fallback (S1).
    */
   async requestIdToken(): Promise<string> {
-    throw new GoogleSignInError(GOOGLE_SIGN_IN_UNAVAILABLE);
+    throw new GoogleSignInError(GOOGLE_SIGN_IN_UNAVAILABLE, "unusable");
   },
 };

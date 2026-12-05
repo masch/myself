@@ -1,5 +1,7 @@
 import type { SessionTokenStorage } from "./session-token-storage.contract";
 import { createSessionGeneration } from "./session-generation";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@myself/shared";
+import { dictionaryFor, type Dictionary } from "@/i18n/dictionary";
 
 /**
  * The session identity the app works with (S13).
@@ -129,9 +131,20 @@ export interface AuthApiPort {
 
 /** A failed sign-in or sign-up whose message is safe to show to the user. */
 export class AuthenticationError extends Error {
-  constructor(message: string) {
+  /**
+   * The failure the service refused with, when there was one (S7).
+   *
+   * Carried so a screen can word it again in the language the person is reading: the
+   * service writes its message in the dictionary it was built with, but the screen is the
+   * only one that knows the language currently selected. `null` for the app's own generic
+   * refusals, which a screen re-derives from the same dictionary.
+   */
+  readonly failure: AuthFailure | null;
+
+  constructor(message: string, failure: AuthFailure | null = null) {
     super(message);
     this.name = "AuthenticationError";
+    this.failure = failure;
   }
 }
 
@@ -187,11 +200,24 @@ export interface SessionService {
   restore(): Promise<SessionRestore>;
 }
 
-const GENERIC_FAILURE = "Authentication failed. Please try again.";
-const UNREACHABLE_SERVER =
-  "Could not reach the server. Check your connection and try again.";
-const RESTORE_TIMED_OUT =
-  "The server did not answer in time. Check your connection and try again.";
+const GENERIC_FAILURE = (dictionary: Dictionary) =>
+  dictionary.auth.errors.generic;
+const UNREACHABLE_SERVER = (dictionary: Dictionary) =>
+  dictionary.auth.errors.unreachable;
+const RESTORE_TIMED_OUT = (dictionary: Dictionary) =>
+  dictionary.auth.errors.restoreTimedOut;
+
+/**
+ * The dictionary a legacy caller gets when it does not say which language it reads.
+ *
+ * The auth screens word their own failures from the selected dictionary (S1). This default
+ * keeps the vocabulary's original English for the callers that have no language yet — the
+ * direct callers in the existing tests, and the session gate, whose copy is T5's. It is a
+ * default, never a module-level constant, so a passed dictionary always wins.
+ */
+function legacyDictionary(): Dictionary {
+  return dictionaryFor("en");
+}
 
 /**
  * The local credential store refused the write (T6c `m7`).
@@ -205,24 +231,47 @@ export const SESSION_TOKEN_STORAGE_FAILURE = "SESSION_TOKEN_STORAGE_FAILED";
 /** A response-less failure: the transport never reached the server. */
 const NO_RESPONSE_STATUS = 0;
 
-const FAILURE_MESSAGES: Record<string, string> = {
-  INVALID_EMAIL_OR_PASSWORD: "Email or password is incorrect.",
-  INVALID_PASSWORD: "Email or password is incorrect.",
-  USER_ALREADY_EXISTS: "An account with this email already exists.",
-  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:
-    "An account with this email already exists.",
-  // The library refused to link the provider identity to a local account (S4). Its own
-  // words are "account not linked", which tells a person nothing they can act on, so the
-  // app says what the refusal means and what still works.
-  OAUTH_LINK_ERROR:
-    "This Google account cannot be linked to an existing account here. Sign in with your email and password instead.",
-  PASSWORD_TOO_SHORT: "Password must be at least 8 characters.",
-  PASSWORD_TOO_LONG: "Password must be at most 128 characters.",
-  INVALID_EMAIL: "Enter a valid email address.",
+/**
+ * One sentence per Better Auth code these endpoints can answer with (S1, S7).
+ *
+ * The table is keyed by the library's own codes (`@better-auth/core`'s `BASE_ERROR_CODES`,
+ * and the codes the API's own tests observe) rather than by its messages, which are English
+ * and not stable. Every code that reaches this table has a dictionary line; every code that
+ * does not is deliberately absent and falls to the generic line, never to the server's own
+ * sentence (S7).
+ *
+ * Absent on purpose: `INVALID_TOKEN`/`TOKEN_EXPIRED` (the reset and verification flows word
+ * their own links), `SESSION_EXPIRED` (read as "signed out" before any text is needed),
+ * `RESET_PASSWORD_DISABLED` (the reset service's own table), and the transport/config codes
+ * (`PROVIDER_NOT_FOUND`, `ID_TOKEN_NOT_SUPPORTED`, `FAILED_TO_GET_USER_INFO`) whose only
+ * truthful answer is that authentication failed.
+ */
+const FAILURE_MESSAGES: Record<string, (dictionary: Dictionary) => string> = {
+  INVALID_EMAIL_OR_PASSWORD: (dictionary) =>
+    dictionary.auth.errors.invalidCredentials,
+  INVALID_PASSWORD: (dictionary) => dictionary.auth.errors.invalidCredentials,
+  USER_NOT_FOUND: (dictionary) => dictionary.auth.errors.invalidCredentials,
+  INVALID_USER: (dictionary) => dictionary.auth.errors.invalidCredentials,
+  CREDENTIAL_ACCOUNT_NOT_FOUND: (dictionary) =>
+    dictionary.auth.errors.invalidCredentials,
+  EMAIL_NOT_VERIFIED: (dictionary) => dictionary.auth.errors.invalidCredentials,
+  USER_ALREADY_EXISTS: (dictionary) => dictionary.auth.errors.accountExists,
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: (dictionary) =>
+    dictionary.auth.errors.accountExists,
+  SOCIAL_ACCOUNT_ALREADY_LINKED: (dictionary) =>
+    dictionary.auth.errors.accountExists,
+  LINKED_ACCOUNT_ALREADY_EXISTS: (dictionary) =>
+    dictionary.auth.errors.accountExists,
+  OAUTH_LINK_ERROR: (dictionary) => dictionary.auth.errors.oauthLink,
+  PASSWORD_TOO_SHORT: (dictionary) =>
+    dictionary.auth.errors.passwordTooShort(PASSWORD_MIN_LENGTH),
+  PASSWORD_TOO_LONG: (dictionary) =>
+    dictionary.auth.errors.passwordTooLong(PASSWORD_MAX_LENGTH),
+  INVALID_EMAIL: (dictionary) => dictionary.auth.errors.invalidEmail,
   // The sign-in worked and the device cannot remember it. This is deliberately not the
   // "check your connection" text: the connection is the one thing that did its job.
-  [SESSION_TOKEN_STORAGE_FAILURE]:
-    "You're signed in, but this device could not save your session, so it will not survive a restart. Check this device's keychain access and try again.",
+  [SESSION_TOKEN_STORAGE_FAILURE]: (dictionary) =>
+    dictionary.auth.errors.sessionNotSaved,
 };
 
 /**
@@ -232,17 +281,27 @@ const FAILURE_MESSAGES: Record<string, string> = {
  * the one failure whose cause the user can fix themselves. A local-storage failure has no
  * status at all and carries its own code, so it is read from the code table instead of
  * being mistaken for a connection problem (T6c `m7`).
+ *
+ * An unreadable failure never shows the server's `message` (S7): Better Auth writes those
+ * in English, and the app has no way to know what an unmapped code means, so the generic
+ * line of the caller's dictionary is the only honest answer.
+ *
+ * Only the table's own keys count (`Object.hasOwn`): the plain literal also answers for
+ * `toString` and `constructor`, and calling one of those inherited functions returned a
+ * non-string that a screen would have rendered as a React child.
  */
-export function describeAuthFailure(failure: AuthFailure | null): string {
-  if (!failure) return GENERIC_FAILURE;
-  if (failure.status === NO_RESPONSE_STATUS) return UNREACHABLE_SERVER;
-  if (failure.code && FAILURE_MESSAGES[failure.code]) {
-    return FAILURE_MESSAGES[failure.code];
+export function describeAuthFailure(
+  failure: AuthFailure | null,
+  dictionary: Dictionary = legacyDictionary(),
+): string {
+  if (!failure) return GENERIC_FAILURE(dictionary);
+  if (failure.status === NO_RESPONSE_STATUS)
+    return UNREACHABLE_SERVER(dictionary);
+  const code = failure.code;
+  if (code && Object.hasOwn(FAILURE_MESSAGES, code)) {
+    return FAILURE_MESSAGES[code](dictionary);
   }
-  if (failure.message && failure.message.trim().length > 0) {
-    return failure.message;
-  }
-  return GENERIC_FAILURE;
+  return GENERIC_FAILURE(dictionary);
 }
 
 /** Maps a raw session user payload to the app's identity, or `null` if unusable. */
@@ -264,6 +323,16 @@ export function mapSessionUser(raw: unknown): SessionUser | null {
 export interface SessionServiceDeps {
   api: AuthApiPort;
   storage: SessionTokenStorage;
+  /**
+   * The language this service words its failures in (S1).
+   *
+   * Optional for the callers that predate the locale selector. The app-wide instance is
+   * constructed without it, so its restore problems keep the English default until the gate
+   * words them from `reason` (T5); the auth screens never show that message, and they
+   * re-word a refused sign-in/sign-up from `AuthenticationError.failure` with the
+   * dictionary they read.
+   */
+  dictionary?: Dictionary;
   /** Test seam: how long a restore may stay unanswered (T6c `M1`). */
   restoreDeadlineMs?: number;
   /** Test seam: how long a best-effort revoke may stay unanswered (T6c `m2`). */
@@ -356,12 +425,15 @@ function attemptRestore(
 }
 
 /** Reads one attempt as the session state it means (T6c `M2`). */
-function classifyRestore(attempt: RestoreAttempt): SessionRestore {
+function classifyRestore(
+  attempt: RestoreAttempt,
+  dictionary: Dictionary,
+): SessionRestore {
   if (attempt.kind === "deadline") {
     return {
       status: "unavailable",
       reason: "timeout",
-      message: RESTORE_TIMED_OUT,
+      message: RESTORE_TIMED_OUT(dictionary),
     };
   }
 
@@ -372,7 +444,7 @@ function classifyRestore(attempt: RestoreAttempt): SessionRestore {
     return {
       status: "unavailable",
       reason: "offline",
-      message: UNREACHABLE_SERVER,
+      message: UNREACHABLE_SERVER(dictionary),
     };
   }
 
@@ -390,7 +462,7 @@ function classifyRestore(attempt: RestoreAttempt): SessionRestore {
     return {
       status: "unavailable",
       reason: "offline",
-      message: UNREACHABLE_SERVER,
+      message: UNREACHABLE_SERVER(dictionary),
     };
   }
 
@@ -398,7 +470,7 @@ function classifyRestore(attempt: RestoreAttempt): SessionRestore {
   return {
     status: "unavailable",
     reason: "server-error",
-    message: describeAuthFailure(failure),
+    message: describeAuthFailure(failure, dictionary),
   };
 }
 
@@ -439,6 +511,7 @@ function withStoreCapability(
 export function createSessionService({
   api,
   storage,
+  dictionary = legacyDictionary(),
   restoreDeadlineMs = RESTORE_DEADLINE_MS,
   revokeDeadlineMs = SIGN_OUT_REVOKE_DEADLINE_MS,
 }: SessionServiceDeps): SessionService {
@@ -467,7 +540,10 @@ export function createSessionService({
 
   async function authenticate(result: AuthResult): Promise<SessionUser> {
     if (result.user) return result.user;
-    throw new AuthenticationError(describeAuthFailure(result.error));
+    throw new AuthenticationError(
+      describeAuthFailure(result.error, dictionary),
+      result.error,
+    );
   }
 
   async function signInWithGoogle(idToken: string): Promise<SessionUser> {
@@ -583,6 +659,7 @@ export function createSessionService({
 
       const outcome = classifyRestore(
         await attemptRestore(api, restoreDeadlineMs),
+        dictionary,
       );
 
       if (outcome.status === "unauthenticated" && operation.isCurrent) {

@@ -1,5 +1,6 @@
 import { describe, expect, it, mock } from "bun:test";
 import React from "react";
+import { dictionaryFor } from "@/i18n/dictionary";
 import { deriveSessionGate } from "../session-gate";
 import { createHookHarness } from "./hook-harness";
 import type {
@@ -31,7 +32,8 @@ mock.module("@/infrastructure/auth/session-service-instance", () => ({
   },
 }));
 
-const { SessionProvider, useSession } = await import("../session-context");
+const { SessionProvider, restoreProblemDescription, useSession } =
+  await import("../session-context");
 type SessionContextValue = ReturnType<typeof useSession>;
 
 const USER: SessionUser = {
@@ -1097,5 +1099,90 @@ describe("one sign-out at a time (R1-003)", () => {
 
     expect(calls.signOut).toBe(2);
     expect(probe.latest().isSigningOut).toBe(false);
+  });
+});
+
+/**
+ * The retry surface's copy (S1, T5).
+ *
+ * The gate is rendered by a component that reads the selected language, and the problem it
+ * renders carries a message the service wrote in whatever dictionary it was built with — the
+ * app builds it with none, so that message is always English. These cases pin the sentence
+ * the screen actually shows: it comes from the reason, in the dictionary of the language the
+ * gate is being read in, and never from the service's message.
+ */
+describe("the retry screen's copy in the selected language (S1, T5)", () => {
+  const english = dictionaryFor("en");
+  const spanish = dictionaryFor("es");
+
+  /** The English message the app's own service instance carries today. */
+  const SERVICE_MESSAGE =
+    "Could not reach the server. Check your connection and try again.";
+
+  it("tells a reader in Spanish why the session could not be restored", () => {
+    expect(
+      restoreProblemDescription(
+        { reason: "offline", message: SERVICE_MESSAGE },
+        spanish,
+      ),
+    ).toBe(
+      "No pudimos conectar con el servidor. Revisá tu conexión y probá de nuevo.",
+    );
+    expect(
+      restoreProblemDescription(
+        { reason: "timeout", message: SERVICE_MESSAGE },
+        spanish,
+      ),
+    ).toBe(
+      "El servidor no respondió a tiempo. Revisá tu conexión y probá de nuevo.",
+    );
+    expect(
+      restoreProblemDescription(
+        { reason: "server-error", message: SERVICE_MESSAGE },
+        spanish,
+      ),
+    ).toBe(
+      "No pudimos restaurar tu sesión. Probá de nuevo o iniciá sesión igualmente.",
+    );
+  });
+
+  it("keeps the English side what the screen said before the copy moved", () => {
+    expect(
+      restoreProblemDescription(
+        { reason: "offline", message: SERVICE_MESSAGE },
+        english,
+      ),
+    ).toBe("Could not reach the server. Check your connection and try again.");
+    expect(
+      restoreProblemDescription(
+        { reason: "timeout", message: SERVICE_MESSAGE },
+        english,
+      ),
+    ).toBe(
+      "The server did not answer in time. Check your connection and try again.",
+    );
+    expect(
+      restoreProblemDescription(
+        { reason: "server-error", message: SERVICE_MESSAGE },
+        english,
+      ),
+    ).toBe("Your session could not be restored. Try again, or sign in again.");
+  });
+
+  it("never shows the service's own message, whatever language it was written in", () => {
+    for (const reason of ["offline", "timeout", "server-error"] as const) {
+      expect(
+        restoreProblemDescription(
+          { reason, message: SERVICE_MESSAGE },
+          spanish,
+        ),
+      ).not.toBe(SERVICE_MESSAGE);
+    }
+  });
+
+  it("answers with the gate's own sentence when there is no reason to tell", () => {
+    expect(restoreProblemDescription(null, spanish)).toBe(
+      spanish.auth.sessionGate.unavailableDescription,
+    );
   });
 });

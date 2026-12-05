@@ -55,7 +55,7 @@ test.describe("E2E a shared reading link", () => {
 
     // Nothing of the app's session gate leaked into the landing: the person is reading, not
     // being asked to sign in, and nothing crashed on the way.
-    await expect(page.getByLabel("Email address")).toHaveCount(0);
+    await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
   });
 
@@ -70,10 +70,11 @@ test.describe("E2E a shared reading link", () => {
     await expect(meditate).toBeVisible({ timeout: 30000 });
     await meditate.click();
 
-    // Reading is free; meditating needs an account, and the form is where one comes from.
-    await expect(page.getByLabel("Email address")).toBeVisible({
+    // Reading is free; meditating needs an account, and the form is where one comes from,
+    // labelled in the Spanish copy the app defaults to (S1, S3).
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByLabel("Password")).toBeVisible();
+    await expect(page.getByLabel("Contraseña", { exact: true })).toBeVisible();
   });
 });

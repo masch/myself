@@ -3,8 +3,10 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChipButton, ThemedText } from "@/components";
+import { useLocale } from "@/context/locale-context";
 import { useSession } from "@/context/session-context";
 import { runSignOutSequence } from "@/features/auth/sign-out";
+import { dictionaryFor } from "@/i18n/dictionary";
 import { colors, radius, spacing } from "@/theme";
 
 /**
@@ -31,11 +33,17 @@ import { colors, radius, spacing } from "@/theme";
  *
  * The banner sits at the top, under the safe-area inset, because the gate also renders
  * full-screen surfaces (restoring, unreachable server) that the notice has to be able to cover.
+ *
+ * Its words come from the dictionary of the language the app is being read in, not from the
+ * message the provider carries: the provider does not know the selection, so it records the
+ * fact in English and this surface is what states it to a person (S1).
  */
 export function SignOutIncompleteNotice() {
   const { signOutProblem, signOut, isSigningOut } = useSession();
   const cache = useQueryClient();
   const insets = useSafeAreaInsets();
+  const { locale } = useLocale();
+  const copy = dictionaryFor(locale).auth.sessionGate;
   const [isRetrying, setIsRetrying] = useState(false);
 
   if (!signOutProblem) return null;
@@ -81,10 +89,10 @@ export function SignOutIncompleteNotice() {
         color={colors.systemOrange}
         style={styles.message}
       >
-        {signOutProblem.message}
+        {copy.signOutIncomplete}
       </ThemedText>
       <ChipButton
-        title={isBusy ? "Trying again…" : "Try again"}
+        title={isBusy ? copy.retrying : copy.retry}
         icon="sf:arrow.clockwise"
         variant="destructive"
         disabled={isBusy}

@@ -21,6 +21,7 @@ import {
   resetTokenFromParams,
   verificationOutcomeFromParams,
 } from "@/features/auth/link-outcomes";
+import { dictionaryFor } from "@/i18n/dictionary";
 
 /**
  * Password reset and email verification (S2, S13).
@@ -127,6 +128,23 @@ describe("password reset service (S2, S13)", () => {
     });
   });
 
+  it("answers an inherited object key with the generic line, never by calling it (S1)", async () => {
+    // `RESET_FAILURES` is a plain literal, so `constructor` and `hasOwnProperty` resolve to
+    // `Object.prototype` members: calling one turned a refusal into the dictionary itself or
+    // into a boolean. Only the table's own keys may count.
+    for (const code of ["constructor", "hasOwnProperty"]) {
+      const service = createPasswordResetService({
+        api: fakePort({ error: { code, status: 400 } }).port,
+      });
+      const outcome = await service.complete("token", NEW_PASSWORD);
+
+      expect(outcome).toEqual({
+        status: "failed",
+        message: "Authentication failed. Please try again.",
+      });
+    }
+  });
+
   it("completes the reset with the token and the new password", async () => {
     const { port, recorded } = fakePort({ error: null });
     const outcome = await createPasswordResetService({ api: port }).complete(
@@ -160,10 +178,32 @@ describe("deep-link parameters (S13)", () => {
       status: "failed",
       message: expect.stringContaining("no longer valid"),
     });
-    expect(verificationOutcomeFromParams({ error: "SOMETHING_ELSE" })).toEqual({
-      status: "failed",
-      message: expect.stringContaining("SOMETHING_ELSE"),
-    });
+    // The `error` the provider appends is a protocol token, not a sentence: it is English
+    // and technical, and no reader may ever see it (S1).
+    const unknown = verificationOutcomeFromParams({ error: "SOMETHING_ELSE" });
+    expect(unknown.status).toBe("failed");
+    expect(unknown.status === "failed" && unknown.message).not.toContain(
+      "SOMETHING_ELSE",
+    );
+  });
+
+  it("words an unknown verification failure without the raw code, in both languages (S1)", () => {
+    for (const locale of ["es", "en"] as const) {
+      const dictionary = dictionaryFor(locale);
+      const outcome = verificationOutcomeFromParams(
+        { error: "SOMETHING_ELSE" },
+        dictionary,
+      );
+
+      // The plain sentence of the caller's dictionary, not a template that repeats a code.
+      expect(outcome).toEqual({
+        status: "failed",
+        message: dictionary.auth.verifyEmail.unverified,
+      });
+      expect(outcome.status === "failed" && outcome.message).not.toContain(
+        "SOMETHING_ELSE",
+      );
+    }
   });
 
   it("sends a signed-in user to the app and a signed-out one to sign in", () => {

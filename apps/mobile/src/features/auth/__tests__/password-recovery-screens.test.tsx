@@ -3,6 +3,8 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { AppButton } from "@/components";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
+import { fakeKvStore } from "@/i18n/__tests__/fake-kv-store";
+import { dictionaryFor } from "@/i18n/dictionary";
 import type { SessionService } from "@/infrastructure/auth/session-service";
 import type {
   PasswordResetOutcome,
@@ -18,6 +20,10 @@ import { AuthField } from "../auth-field";
  * title: the forgot-password form must not claim a mail was sent when the server has no
  * sender, a reset link without a token must fail with something to press instead of a
  * dead screen, and the verification landing must report the failure the redirect carried.
+ *
+ * Every case renders beneath the real `LocaleProvider`, with the storage answering the
+ * language it is about. The English cases stay English, word for word; the Spanish cases
+ * are the language the feature adds (S1).
  */
 mock.module("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -27,6 +33,8 @@ mock.module("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: React.ReactNode }) =>
     React.createElement(React.Fragment, null, children),
 }));
+
+mock.module("expo-sqlite/kv-store", () => ({ default: fakeKvStore.module }));
 
 const unusedService: SessionService = {
   async signIn() {
@@ -60,7 +68,19 @@ mock.module("@/infrastructure/auth/password-reset-service-instance", () => ({
 
 const { SessionProvider } = await import("@/context/session-context");
 const { useSession } = await import("@/context/session-context");
+const { LocaleProvider } = await import("@/context/locale-context");
 type SessionContextValue = ReturnType<typeof useSession>;
+type Locale = "es" | "en";
+
+/** The storage a provider reads its language from, so a screen renders in it. */
+function localeStorage(locale: Locale) {
+  return {
+    async read() {
+      return locale;
+    },
+    async write() {},
+  };
+}
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -112,17 +132,25 @@ function fakeResetService(answers: {
   return { service, calls };
 }
 
-function render(element: React.ReactElement): string {
+function render(element: React.ReactElement, locale: Locale = "es"): string {
   return renderToString(
-    <SessionProvider service={unusedService}>{element}</SessionProvider>,
+    <LocaleProvider storage={localeStorage(locale)}>
+      <SessionProvider service={unusedService}>{element}</SessionProvider>
+    </LocaleProvider>,
   );
 }
 
-function harnessFor(element: React.ReactElement) {
+async function harnessFor(
+  element: React.ReactElement,
+  locale: Locale = "es",
+): Promise<ReturnType<typeof createHookHarness>> {
   const harness = createHookHarness();
   harness.render(
-    <SessionProvider service={unusedService}>{element}</SessionProvider>,
+    <LocaleProvider storage={localeStorage(locale)}>
+      <SessionProvider service={unusedService}>{element}</SessionProvider>
+    </LocaleProvider>,
   );
+  await harness.flush();
   return harness;
 }
 
@@ -138,7 +166,10 @@ const SIGNED_IN = {
  * Renders a screen for a person who is already signed in, and reports who the provider says
  * they are: a completed reset changes that answer, and the gate reads it (S6).
  */
-function harnessSignedIn(element: React.ReactElement) {
+async function harnessSignedIn(
+  element: React.ReactElement,
+  locale: Locale = "es",
+) {
   const service: SessionService = {
     ...unusedService,
     async restore() {
@@ -153,11 +184,14 @@ function harnessSignedIn(element: React.ReactElement) {
 
   const harness = createHookHarness();
   harness.render(
-    <SessionProvider service={service}>
-      <Probe />
-      {element}
-    </SessionProvider>,
+    <LocaleProvider storage={localeStorage(locale)}>
+      <SessionProvider service={service}>
+        <Probe />
+        {element}
+      </SessionProvider>
+    </LocaleProvider>,
   );
+  await harness.flush();
 
   return {
     harness,
@@ -218,20 +252,54 @@ function labelledInputs(html: string): string[] {
   );
 }
 
-describe("forgot password (S2, S13)", () => {
-  it("labels its input and offers the request as a control", () => {
-    const { service } = fakeResetService({});
-    const html = render(<ForgotPasswordScreen service={service} />);
+function fieldLabels(harness: ReturnType<typeof createHookHarness>): string[] {
+  return harness
+    .components()
+    .filter((component) => component.type === AuthField)
+    .map((component) => String(component.props.label));
+}
 
-    expect(labelledInputs(html)).toContain("Email address");
-    expect(html).toContain("Send reset link");
+function buttonTitles(harness: ReturnType<typeof createHookHarness>): string[] {
+  return harness
+    .components()
+    .filter((component) => component.type === AppButton)
+    .map((component) => String(component.props.title));
+}
+
+describe("forgot password (S2, S13)", () => {
+  it("labels its input and offers the request as a control in English", async () => {
+    const { service } = fakeResetService({});
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "en",
+    );
+
+    expect(fieldLabels(harness)).toEqual(["Email address"]);
+    expect(buttonTitles(harness)).toEqual(["Send reset link"]);
+  });
+
+  it("labels its input and offers the request as a control in Spanish (S1)", async () => {
+    const { service } = fakeResetService({});
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "es",
+    );
+
+    expect(fieldLabels(harness)).toEqual(["Email"]);
+    expect(buttonTitles(harness)).toEqual(["Enviar enlace"]);
+    expect(
+      labelledInputs(render(<ForgotPasswordScreen service={service} />)),
+    ).toContain("Email");
   });
 
   it("asks for the reset and says nothing about whether the address exists", async () => {
     const { service, calls } = fakeResetService({
       request: { status: "sent" },
     });
-    const harness = harnessFor(<ForgotPasswordScreen service={service} />);
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "en",
+    );
 
     fill(harness, "Email address", "someone@example.com");
     await press(harness, "Send reset link");
@@ -241,18 +309,51 @@ describe("forgot password (S2, S13)", () => {
     expect(message).toContain("If an account exists");
   });
 
+  it("says nothing about whether the address exists in Spanish either", async () => {
+    const { service } = fakeResetService({ request: { status: "sent" } });
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "es",
+    );
+
+    fill(harness, "Email", "someone@example.com");
+    await press(harness, "Enviar enlace");
+
+    const message = textAt(harness, "reset-request-sent") ?? "";
+    expect(message).toContain("Si existe una cuenta");
+  });
+
   it("reports a request that throws instead of swallowing it into a dead form", async () => {
     // The service maps every answer it can see to an outcome, so a rejection is a defect
     // rather than a case it models. Without a `catch` the press rejects with nothing
     // rendered and the person is left on a form that did nothing.
     const { service } = fakeResetService({ throws: "request" });
-    const harness = harnessFor(<ForgotPasswordScreen service={service} />);
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "en",
+    );
 
     fill(harness, "Email address", "someone@example.com");
     await press(harness, "Send reset link");
 
     expect(textAt(harness, "auth-error")).toBe(
       "Authentication failed. Please try again.",
+    );
+    expect(textAt(harness, "reset-request-sent")).toBeNull();
+  });
+
+  it("reports that defect in Spanish too (S1)", async () => {
+    const { service } = fakeResetService({ throws: "request" });
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "es",
+    );
+
+    fill(harness, "Email", "someone@example.com");
+    await press(harness, "Enviar enlace");
+
+    expect(textAt(harness, "auth-error")).toBe(
+      dictionaryFor("es").auth.errors.generic,
     );
     expect(textAt(harness, "reset-request-sent")).toBeNull();
   });
@@ -265,7 +366,10 @@ describe("forgot password (S2, S13)", () => {
           "This server cannot send email yet, so no reset link was sent. Ask the operator to configure an email sender.",
       },
     });
-    const harness = harnessFor(<ForgotPasswordScreen service={service} />);
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "en",
+    );
 
     fill(harness, "Email address", "someone@example.com");
     await press(harness, "Send reset link");
@@ -277,9 +381,32 @@ describe("forgot password (S2, S13)", () => {
     expect(textAt(harness, "reset-request-sent")).toBeNull();
   });
 
+  it("reports the disabled server in Spanish as well (S1)", async () => {
+    const { service } = fakeResetService({
+      request: {
+        status: "disabled",
+        message: dictionaryFor("es").auth.errors.resetDisabled,
+      },
+    });
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "es",
+    );
+
+    fill(harness, "Email", "someone@example.com");
+    await press(harness, "Enviar enlace");
+
+    const message = textAt(harness, "reset-request-disabled") ?? "";
+    expect(message).toContain("no se envió ningún enlace");
+    expect(textAt(harness, "reset-request-sent")).toBeNull();
+  });
+
   it("refuses to ask for a malformed address", async () => {
     const { service, calls } = fakeResetService({});
-    const harness = harnessFor(<ForgotPasswordScreen service={service} />);
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "en",
+    );
 
     fill(harness, "Email address", "not-an-email");
     await press(harness, "Send reset link");
@@ -294,33 +421,60 @@ describe("forgot password (S2, S13)", () => {
       );
     expect(field?.props.error).toBeTruthy();
   });
+
+  it("says the address is malformed in Spanish (S1)", async () => {
+    const { service, calls } = fakeResetService({});
+    const harness = await harnessFor(
+      <ForgotPasswordScreen service={service} />,
+      "es",
+    );
+
+    fill(harness, "Email", "not-an-email");
+    await press(harness, "Enviar enlace");
+
+    expect(calls.request).toEqual([]);
+    const field = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AuthField && component.props.label === "Email",
+      );
+    expect(field?.props.error).toBe(
+      dictionaryFor("es").auth.errors.invalidEmail,
+    );
+  });
 });
 
 describe("reset password (S2, S13)", () => {
   it("fails clearly and asks nothing when the link carries no token", async () => {
     const { service, calls } = fakeResetService({});
-    const harness = harnessFor(
+    const harness = await harnessFor(
       <ResetPasswordScreen service={service} params={{}} />,
+      "en",
     );
 
     expect(textAt(harness, "reset-link-problem")).toContain("incomplete");
     expect(calls.complete).toEqual([]);
     // Not a dead end: the way out is a control, not text.
-    expect(
-      harness
-        .components()
-        .some(
-          (component) =>
-            component.type === AppButton &&
-            component.props.title === "Continue",
-        ),
-    ).toBe(true);
+    expect(buttonTitles(harness)).toContain("Continue");
+  });
+
+  it("names the incomplete link in Spanish and keeps a way out (S1)", async () => {
+    const { service } = fakeResetService({});
+    const harness = await harnessFor(
+      <ResetPasswordScreen service={service} params={{}} />,
+      "es",
+    );
+
+    expect(textAt(harness, "reset-link-problem")).toContain("incompleto");
+    expect(buttonTitles(harness)).toContain("Continuar");
   });
 
   it("applies the project's password rules before it calls the server", async () => {
     const { service, calls } = fakeResetService({});
-    const harness = harnessFor(
+    const harness = await harnessFor(
       <ResetPasswordScreen service={service} params={{ token: "the-token" }} />,
+      "en",
     );
 
     fill(harness, "New password", "short");
@@ -337,12 +491,36 @@ describe("reset password (S2, S13)", () => {
     expect(field?.props.error).toBe("Password must be at least 8 characters.");
   });
 
+  it("applies the same rules with Spanish copy (S1)", async () => {
+    const { service, calls } = fakeResetService({});
+    const harness = await harnessFor(
+      <ResetPasswordScreen service={service} params={{ token: "the-token" }} />,
+      "es",
+    );
+
+    fill(harness, "Contraseña nueva", "short");
+    await press(harness, "Guardar contraseña nueva");
+
+    expect(calls.complete).toEqual([]);
+    const field = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AuthField &&
+          component.props.label === "Contraseña nueva",
+      );
+    expect(field?.props.error).toBe(
+      dictionaryFor("es").auth.errors.passwordTooShort(8),
+    );
+  });
+
   it("sets the new password with the token the link carried", async () => {
     const { service, calls } = fakeResetService({
       complete: { status: "reset" },
     });
-    const harness = harnessFor(
+    const harness = await harnessFor(
       <ResetPasswordScreen service={service} params={{ token: "the-token" }} />,
+      "en",
     );
 
     fill(harness, "New password", "a-long-enough-password");
@@ -356,10 +534,31 @@ describe("reset password (S2, S13)", () => {
     );
   });
 
+  it("sets the new password with the token and reports it in Spanish (S1)", async () => {
+    const { service, calls } = fakeResetService({
+      complete: { status: "reset" },
+    });
+    const harness = await harnessFor(
+      <ResetPasswordScreen service={service} params={{ token: "the-token" }} />,
+      "es",
+    );
+
+    fill(harness, "Contraseña nueva", "a-long-enough-password");
+    await press(harness, "Guardar contraseña nueva");
+
+    expect(calls.complete).toEqual([
+      { token: "the-token", newPassword: "a-long-enough-password" },
+    ]);
+    expect(textAt(harness, "reset-complete")?.toLowerCase()).toContain(
+      "iniciá sesión",
+    );
+  });
+
   it("reports a completion that throws instead of leaving the link dead", async () => {
     const { service } = fakeResetService({ throws: "complete" });
-    const harness = harnessFor(
+    const harness = await harnessFor(
       <ResetPasswordScreen service={service} params={{ token: "the-token" }} />,
+      "en",
     );
 
     fill(harness, "New password", "a-long-enough-password");
@@ -367,6 +566,22 @@ describe("reset password (S2, S13)", () => {
 
     expect(textAt(harness, "auth-error")).toBe(
       "Authentication failed. Please try again.",
+    );
+    expect(textAt(harness, "reset-complete")).toBeNull();
+  });
+
+  it("reports that defect in Spanish too (S1)", async () => {
+    const { service } = fakeResetService({ throws: "complete" });
+    const harness = await harnessFor(
+      <ResetPasswordScreen service={service} params={{ token: "the-token" }} />,
+      "es",
+    );
+
+    fill(harness, "Contraseña nueva", "a-long-enough-password");
+    await press(harness, "Guardar contraseña nueva");
+
+    expect(textAt(harness, "auth-error")).toBe(
+      dictionaryFor("es").auth.errors.generic,
     );
     expect(textAt(harness, "reset-complete")).toBeNull();
   });
@@ -379,17 +594,40 @@ describe("reset password (S2, S13)", () => {
           "This reset link is no longer valid: it may have expired or already have been used. Request a new one.",
       },
     });
-    const harness = harnessFor(
+    const harness = await harnessFor(
       <ResetPasswordScreen
         service={service}
         params={{ token: "used-token" }}
       />,
+      "en",
     );
 
     fill(harness, "New password", "a-long-enough-password");
     await press(harness, "Set new password");
 
     expect(textAt(harness, "auth-error")).toContain("no longer valid");
+  });
+
+  it("reports that stale token in Spanish too (S1)", async () => {
+    const spanish = dictionaryFor("es");
+    const { service } = fakeResetService({
+      complete: {
+        status: "failed",
+        message: spanish.auth.errors.resetLinkInvalid,
+      },
+    });
+    const harness = await harnessFor(
+      <ResetPasswordScreen
+        service={service}
+        params={{ token: "used-token" }}
+      />,
+      "es",
+    );
+
+    fill(harness, "Contraseña nueva", "a-long-enough-password");
+    await press(harness, "Guardar contraseña nueva");
+
+    expect(textAt(harness, "auth-error")).toContain("ya no es válido");
   });
 
   /**
@@ -406,14 +644,14 @@ describe("reset password (S2, S13)", () => {
       complete: { status: "reset" },
     });
     const targets: string[] = [];
-    const { harness, user } = harnessSignedIn(
+    const { harness, user } = await harnessSignedIn(
       <ResetPasswordScreen
         service={service}
         params={{ token: "the-token" }}
         navigate={(href) => targets.push(href)}
       />,
+      "en",
     );
-    await harness.flush();
     expect(user()).toEqual(SIGNED_IN);
 
     fill(harness, "New password", "a-long-enough-password");
@@ -441,7 +679,7 @@ describe("reset password (S2, S13)", () => {
       complete: { status: "reset" },
     });
     const targets: string[] = [];
-    const { harness, user } = harnessSignedIn(
+    const { harness, user } = await harnessSignedIn(
       <ResetPasswordScreen
         service={service}
         params={{ token: "the-token" }}
@@ -450,8 +688,8 @@ describe("reset password (S2, S13)", () => {
           throw new Error("the session transition broke");
         }}
       />,
+      "en",
     );
-    await harness.flush();
 
     fill(harness, "New password", "a-long-enough-password");
     await press(harness, "Set new password");
@@ -477,13 +715,13 @@ describe("reset password (S2, S13)", () => {
           "This reset link is no longer valid: it may have expired or already have been used. Request a new one.",
       },
     });
-    const { harness, user } = harnessSignedIn(
+    const { harness, user } = await harnessSignedIn(
       <ResetPasswordScreen
         service={service}
         params={{ token: "used-token" }}
       />,
+      "en",
     );
-    await harness.flush();
 
     fill(harness, "New password", "a-long-enough-password");
     await press(harness, "Set new password");
@@ -494,17 +732,26 @@ describe("reset password (S2, S13)", () => {
 });
 
 describe("verification landing (S2, S13, S17)", () => {
-  it("reports a verified address when the redirect carried no error", () => {
-    const html = render(<VerifyEmailScreen params={{}} />);
+  it("reports a verified address when the redirect carried no error", async () => {
+    const harness = await harnessFor(<VerifyEmailScreen params={{}} />, "en");
 
-    expect(html).toContain('data-testid="verification-outcome"');
-    expect(html.toLowerCase()).toContain("verified");
-    expect(html).toContain("Continue");
+    const outcome = textAt(harness, "verification-outcome") ?? "";
+    expect(outcome.toLowerCase()).toContain("verified");
+    expect(buttonTitles(harness)).toEqual(["Continue"]);
   });
 
-  it("reports an expired token as a failure, never as success", () => {
-    const harness = harnessFor(
+  it("reports a verified address in Spanish too (S1)", async () => {
+    const harness = await harnessFor(<VerifyEmailScreen params={{}} />, "es");
+
+    const outcome = textAt(harness, "verification-outcome") ?? "";
+    expect(outcome.toLowerCase()).toContain("verificado");
+    expect(buttonTitles(harness)).toEqual(["Continuar"]);
+  });
+
+  it("reports an expired token as a failure, never as success", async () => {
+    const harness = await harnessFor(
       <VerifyEmailScreen params={{ error: "TOKEN_EXPIRED" }} />,
+      "en",
     );
 
     const outcome = textAt(harness, "verification-outcome") ?? "";
@@ -512,9 +759,21 @@ describe("verification landing (S2, S13, S17)", () => {
     expect(outcome.toLowerCase()).not.toContain("is verified");
   });
 
-  it("reports a token that was already used", () => {
-    const harness = harnessFor(
+  it("reports the expired token in Spanish (S1)", async () => {
+    const harness = await harnessFor(
+      <VerifyEmailScreen params={{ error: "TOKEN_EXPIRED" }} />,
+      "es",
+    );
+
+    const outcome = textAt(harness, "verification-outcome") ?? "";
+    expect(outcome.toLowerCase()).toContain("venció");
+    expect(outcome.toLowerCase()).not.toContain("está verificado");
+  });
+
+  it("reports a token that was already used", async () => {
+    const harness = await harnessFor(
       <VerifyEmailScreen params={{ error: "INVALID_TOKEN" }} />,
+      "en",
     );
 
     expect(textAt(harness, "verification-outcome")).toContain(
@@ -522,18 +781,34 @@ describe("verification landing (S2, S13, S17)", () => {
     );
   });
 
-  it("keeps a way back into the app whatever the outcome (S17)", () => {
+  it("reports the already-used token in Spanish (S1)", async () => {
+    const harness = await harnessFor(
+      <VerifyEmailScreen params={{ error: "INVALID_TOKEN" }} />,
+      "es",
+    );
+
+    expect(textAt(harness, "verification-outcome")).toContain(
+      "ya no es válido",
+    );
+  });
+
+  it("keeps a way back into the app whatever the outcome (S17)", async () => {
     for (const params of [{}, { error: "TOKEN_EXPIRED" }, { error: "X" }]) {
-      const harness = harnessFor(<VerifyEmailScreen params={params} />);
-      expect(
-        harness
-          .components()
-          .some(
-            (component) =>
-              component.type === AppButton &&
-              component.props.title === "Continue",
-          ),
-      ).toBe(true);
+      const harness = await harnessFor(
+        <VerifyEmailScreen params={params} />,
+        "en",
+      );
+      expect(buttonTitles(harness)).toContain("Continue");
+    }
+  });
+
+  it("keeps that way back in Spanish too (S1)", async () => {
+    for (const params of [{}, { error: "TOKEN_EXPIRED" }, { error: "X" }]) {
+      const harness = await harnessFor(
+        <VerifyEmailScreen params={params} />,
+        "es",
+      );
+      expect(buttonTitles(harness)).toContain("Continuar");
     }
   });
 });

@@ -13,6 +13,7 @@ import {
   createSessionGeneration,
   type SessionOperation,
 } from "@/infrastructure/auth/session-generation";
+import { dictionaryFor, type Dictionary } from "@/i18n/dictionary";
 import { sessionService } from "@/infrastructure/auth/session-service-instance";
 import type {
   SessionRestore,
@@ -50,8 +51,10 @@ import type {
 /**
  * What the app has to say after a sign-out the server did not end (S5).
  *
- * The message is carried with the state because it is the same sentence wherever it is
- * shown: the fact is about the session, not about the screen that asked for the sign-out.
+ * The message is carried with the state because it is the same fact wherever it is shown: the
+ * fact is about the session, not about the screen that asked for the sign-out. It is the
+ * English record — the provider does not know which language is selected — and the notice
+ * that renders it says it in the active locale instead (S1).
  */
 export interface SignOutProblem {
   message: string;
@@ -133,19 +136,57 @@ export interface SessionContextValue {
   signInAnyway: () => void;
 }
 
+/**
+ * The dictionary the provider words its own facts from.
+ *
+ * Deliberately the English side, and deliberately not a language decision: the provider sits
+ * above the components that read the selection (its tests mount it with no `LocaleProvider`
+ * at all), so the one sentence it carries is the English record of the fact — the same
+ * sentence the dictionary's `en` side states, never a hand-copied literal. Nothing a person
+ * reads comes from here: the gate words itself from `reason` through
+ * {@link restoreProblemDescription} and the notice reads the dictionary of the active
+ * locale, both of them a component below this provider (S1, T5).
+ */
+const providerDictionary = dictionaryFor("en");
+
 /** Message for the one failure the service itself cannot classify. */
 const RESTORE_FAILED_MESSAGE =
-  "Your session could not be restored. Try again, or sign in again.";
+  providerDictionary.auth.sessionGate.unavailableDescription;
 
 /**
- * The sentence the app shows while a session it could not end is still live (S5).
+ * The sentence the app carries while a session it could not end is still live (S5).
  *
  * The same on every platform on purpose: a device that dropped its token while the server
  * kept the session has the same live session waiting for its expiry, so saying "signed out"
- * would be untrue there too.
+ * would be untrue there too. It is the fact, not the rendering — the notice says it in the
+ * language of the active locale.
  */
 const SIGN_OUT_INCOMPLETE_MESSAGE =
-  "Your session may still be active: the server could not be reached to end it.";
+  providerDictionary.auth.sessionGate.signOutIncomplete;
+
+/**
+ * The sentence the retry screen says about a restore it could not judge (S1, T5).
+ *
+ * A restore problem carries a `message` written by the service in whatever dictionary it was
+ * built with, and the app builds it with none — so that message is the English default and
+ * must never reach the screen. The reason is the machine-readable fact and says what
+ * happened without saying it in a language: a transport failure, a deadline, or a server
+ * that answered and failed before it could judge the stored credential. The screen therefore
+ * words itself from the reason, in the dictionary it renders with.
+ */
+export function restoreProblemDescription(
+  problem: SessionRestoreProblem | null,
+  dictionary: Dictionary,
+): string {
+  switch (problem?.reason) {
+    case "offline":
+      return dictionary.auth.errors.unreachable;
+    case "timeout":
+      return dictionary.auth.errors.restoreTimedOut;
+    default:
+      return dictionary.auth.sessionGate.unavailableDescription;
+  }
+}
 
 /**
  * How the provider hears that the app came back to the foreground (T6c `m6`).

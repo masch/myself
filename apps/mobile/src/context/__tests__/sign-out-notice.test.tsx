@@ -10,6 +10,7 @@ import {
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
+import { fakeKvStore } from "@/i18n/__tests__/fake-kv-store";
 import { appShellScreens, deriveSessionGate } from "@/context/session-gate";
 import type {
   SessionRevoke,
@@ -37,6 +38,9 @@ mock.module("expo-sqlite", () => ({
   // One stable handle for the whole tree: the mirror re-runs when its database changes.
   useSQLiteContext: () => ({ getFirstAsync: async () => null }),
 }));
+// The settings screen reads its language through the locale provider, which persists through
+// `expo-sqlite/kv-store`: the native module behind it has no implementation in this process.
+mock.module("expo-sqlite/kv-store", () => ({ default: fakeKvStore.module }));
 
 /** The identity the launch restore finds. */
 const USER: SessionUser = {
@@ -86,6 +90,7 @@ mock.module("@/infrastructure/auth/session-service-instance", () => ({
 
 const { SessionProvider, useSession } =
   await import("@/context/session-context");
+const { LocaleProvider } = await import("@/context/locale-context");
 const { SignOutIncompleteNotice } = await import("../sign-out-notice");
 const { AppButton, ChipButton, ThemedText } = await import("@/components");
 const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
@@ -146,8 +151,13 @@ function createResetGate(realReset: () => Promise<void>) {
   };
 }
 
-/** Renders the shell and settles the launch, as the app does. */
-async function renderShell() {
+/**
+ * Renders the shell and settles the launch, as the app does.
+ *
+ * The language is the one the `LocaleProvider` is given, so the notice is asserted in the
+ * language a reader chose rather than in whatever the default happens to be (S1, S3).
+ */
+async function renderShell(locale: "en" | "es" = "en") {
   const harness = createHookHarness();
   const queryClient = new QueryClient();
   const realReset = queryClient.resetQueries.bind(queryClient);
@@ -161,13 +171,25 @@ async function renderShell() {
   cacheDrops.reset.mockImplementation(resets.run);
   harness.render(
     <QueryClientProvider client={queryClient}>
-      <SessionProvider service={shellService}>
-        <Shell />
-      </SessionProvider>
+      <LocaleProvider storage={localeStorage(locale)}>
+        <SessionProvider service={shellService}>
+          <Shell />
+        </SessionProvider>
+      </LocaleProvider>
     </QueryClientProvider>,
   );
   await harness.flush();
   return { harness, queryClient, cacheDrops, resets: resets.gate };
+}
+
+/** The storage the provider reads its language from, so the shell renders in it. */
+function localeStorage(locale: "en" | "es") {
+  return {
+    async read() {
+      return locale;
+    },
+    async write() {},
+  };
 }
 
 /** Whether a component of this type is in the tree that is currently rendered. */
@@ -420,6 +442,44 @@ describe("an incomplete sign-out survives the gate (S5)", () => {
 
     expect(script.calls.signOut).toBe(1);
     expect(noticeCopies(harness)).toBe(0);
+  });
+
+  it("says the notice and its retry in the language the app is read in (S1)", async () => {
+    script.revokes = [
+      {
+        revoke: "unreachable",
+        revokeError: new Error("fetch failed"),
+        endsSessionOnClear: true,
+      },
+    ];
+
+    const { harness } = await renderShell("es");
+    await press(harness, "Sign out");
+
+    // The provider records the fact in English; the surface that states it reads the
+    // dictionary of the active locale, so a Spanish reader is not told it in English.
+    expect(notice(harness)).toBe(
+      "Tu sesión puede seguir activa: no pudimos conectar con el servidor para cerrarla.",
+    );
+    expect(titles(harness)).toContain("Reintentar");
+    expect(titles(harness)).not.toContain("Try again");
+  });
+
+  it("never states the provider's English message in Spanish (S1)", async () => {
+    script.revokes = [
+      {
+        revoke: "unreachable",
+        revokeError: new Error("fetch failed"),
+        endsSessionOnClear: false,
+      },
+    ];
+
+    const { harness } = await renderShell("es");
+    await press(harness, "Sign out");
+
+    // The same fact the provider carries, and not the sentence it carries it in.
+    expect(notice(harness)).not.toBe(INCOMPLETE);
+    expect(notice(harness)).not.toContain("still be active");
   });
 });
 

@@ -8,11 +8,15 @@ import {
 } from "../google-id-token-provider.contract";
 import {
   createGoogleIdTokenProvider,
+  GOOGLE_SIGN_IN_CLOSED,
+  GOOGLE_SIGN_IN_COULD_NOT_LOAD,
+  GOOGLE_SIGN_IN_NOT_SHOWN,
   requestIdTokenWith,
   type GisCredentialResponse,
   type GisPromptMoment,
   type GoogleIdentityServices,
 } from "../google-id-token-provider.web";
+import { en } from "@/i18n/dictionary";
 
 /**
  * The browser's Google ID token port (S4).
@@ -35,7 +39,7 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 
 /** The slice of Google's client the request path touches, without Google. */
 function fakeIdentityServices(options: {
-  reports: "nothing" | "displayed";
+  reports: "nothing" | "displayed" | "not-displayed";
   credential?: string;
   credentialAfterMs?: number;
 }): GoogleIdentityServices {
@@ -53,14 +57,17 @@ function fakeIdentityServices(options: {
         },
         prompt(listener?: (moment: GisPromptMoment) => void) {
           if (options.reports === "nothing") return;
+          const notDisplayed = options.reports === "not-displayed";
           queueMicrotask(() => {
-            // `isDisplayed` is what GIS reports for a window that is on screen; none of
-            // the terminal moments fired, so the request stays open.
+            // `isNotDisplayed` is what GIS reports when the browser refused to show the
+            // window at all, which is a refusal of its own; none of the terminal moments
+            // fired in the displayed case, so the request stays open.
             listener?.({
-              isNotDisplayed: () => false,
+              isNotDisplayed: () => notDisplayed,
               isSkippedMoment: () => false,
               isDismissedMoment: () => false,
             });
+            if (notDisplayed) return;
             setTimeout(
               () => credentialCallback?.({ credential: options.credential }),
               options.credentialAfterMs ?? 0,
@@ -128,6 +135,33 @@ describe("the web Google ID token provider (S4)", () => {
 
     expect(failure).toBeInstanceOf(GoogleSignInError);
     expect((failure as Error).message).toBe(GOOGLE_SIGN_IN_NEVER_ANSWERED);
+  });
+
+  it("keeps a window the browser would not show apart from every other refusal", async () => {
+    const failure = await rejection(
+      requestIdTokenWith(
+        fakeIdentityServices({ reports: "not-displayed" }),
+        "cid",
+        10,
+      ),
+    );
+
+    expect(failure).toBeInstanceOf(GoogleSignInError);
+    expect((failure as Error).message).toBe(GOOGLE_SIGN_IN_NOT_SHOWN);
+    // Its own kind, because its own advice: "allow third-party sign-in" is not the
+    // "check your connection" of a script that never loaded, nor the generic line
+    // `unusable` covers (S1, S7).
+    expect((failure as GoogleSignInError).kind).toBe("not-shown");
+  });
+
+  it("words each refusal exactly as the English dictionary line for its kind (S1, S7)", () => {
+    // The dictionary is the text source and the port writes the English record, so the two
+    // must not drift: the screen picks the line by `kind`, never by the message.
+    expect(GOOGLE_SIGN_IN_CLOSED).toBe(en.auth.errors.googleCancelled);
+    expect(GOOGLE_SIGN_IN_NOT_SHOWN).toBe(en.auth.errors.googleNotShown);
+    expect(GOOGLE_SIGN_IN_COULD_NOT_LOAD).toBe(
+      en.auth.errors.googleCouldNotLoad,
+    );
   });
 
   it("keeps waiting while the window is up, however long the person takes", async () => {

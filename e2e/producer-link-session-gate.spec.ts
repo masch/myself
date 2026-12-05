@@ -21,11 +21,12 @@ test.describe("E2E producer links and the session gate", () => {
     await page.goto("/barter?producerId=sabado");
 
     // The authenticated tree is not registered without a session, so the address
-    // resolves to the sign-in form instead of the gondola behind it.
-    await expect(page.getByLabel("Email address")).toBeVisible({
+    // resolves to the sign-in form instead of the gondola behind it. The form's labels are
+    // the Spanish ones the app renders by default (S1, S3).
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible({
       timeout: 30000,
     });
-    await expect(page.getByLabel("Password")).toBeVisible();
+    await expect(page.getByLabel("Contraseña", { exact: true })).toBeVisible();
     await expect(page.getByTestId("active-producer-name")).toHaveCount(0);
     await expect(page.getByText(/Góndola de Productores/)).toHaveCount(0);
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
@@ -39,7 +40,7 @@ test.describe("E2E producer links and the session gate", () => {
     // The `?producer=` spelling was the other half of the removed mode.
     await page.goto("/barter-inbox?producer=naturaleza-viva");
 
-    await expect(page.getByLabel("Email address")).toBeVisible({
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible({
       timeout: 30000,
     });
     await expect(page.getByTestId("active-producer-name")).toHaveCount(0);

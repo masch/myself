@@ -7,7 +7,9 @@ import {
   ScreenContainer,
   ThemedText,
 } from "@/components";
+import { useLocale } from "@/context/locale-context";
 import { useSession } from "@/context/session-context";
+import { dictionaryFor } from "@/i18n/dictionary";
 import { passwordResetService } from "@/infrastructure/auth/password-reset-service-instance";
 import { describeAuthFailure } from "@/infrastructure/auth/session-service";
 import type {
@@ -69,6 +71,9 @@ export function ResetPasswordScreen({
   navigate,
   endSession: endSessionFromProps,
 }: ResetPasswordScreenProps) {
+  const { locale } = useLocale();
+  const dictionary = dictionaryFor(locale);
+  const copy = dictionary.auth.resetPassword;
   const routeParams = useLocalSearchParams();
   const router = useRouter();
   const { user, endSession: endSessionFromProvider } = useSession();
@@ -92,7 +97,7 @@ export function ResetPasswordScreen({
   const handleSubmit = async () => {
     if (isSubmitting || !token) return;
 
-    const result = validateNewPasswordForm({ password });
+    const result = validateNewPasswordForm({ password }, dictionary);
     if (!result.ok) {
       setErrors(result.errors);
       setOutcome(null);
@@ -107,11 +112,18 @@ export function ResetPasswordScreen({
     // failed reset if it ever threw.
     let completed: PasswordResetOutcome;
     try {
-      completed = await service.complete(token, result.values.password);
+      completed = await service.complete(
+        token,
+        result.values.password,
+        dictionary,
+      );
     } catch {
       // Same as the request above: a rejection here would leave the link dead with no
       // message, and a reset that did not happen must never look like one that did.
-      completed = { status: "failed", message: describeAuthFailure(null) };
+      completed = {
+        status: "failed",
+        message: describeAuthFailure(null, dictionary),
+      };
     } finally {
       setIsSubmitting(false);
     }
@@ -148,11 +160,11 @@ export function ResetPasswordScreen({
         icon="sf:exclamationmark.triangle.fill"
         iconColor={colors.systemOrange}
         iconSize={48}
-        title="This reset link is incomplete"
-        description="It is missing the token that proves the request, so there is nothing to reset. Request a new link from the sign-in screen."
+        title={copy.missingTokenTitle}
+        description={copy.missingTokenDescription}
         action={
           <AppButton
-            title="Continue"
+            title={copy.continue}
             variant="primary"
             onPress={() => goTo(backTarget)}
           />
@@ -169,11 +181,11 @@ export function ResetPasswordScreen({
         icon="sf:checkmark.circle.fill"
         iconColor={colors.systemGreen}
         iconSize={48}
-        title="Password changed"
-        description="Every session of your account was signed out. Sign in with the new password to continue."
+        title={copy.completeTitle}
+        description={copy.completeDescription}
         action={
           <AppButton
-            title="Continue"
+            title={copy.continue}
             variant="primary"
             onPress={() => goTo(backTarget)}
           />
@@ -186,18 +198,19 @@ export function ResetPasswordScreen({
   return (
     <ScreenContainer.Scroll>
       <View style={styles.header}>
-        <ThemedText variant="largeTitle">Choose a new password</ThemedText>
+        <ThemedText variant="largeTitle">{copy.title}</ThemedText>
         <ThemedText variant="body" color={colors.secondaryLabel}>
-          Signing in anywhere else will need the new password.
+          {copy.subtitle}
         </ThemedText>
       </View>
 
       <AuthField
-        label="New password"
+        errorId="New password"
+        label={copy.newPasswordLabel}
         value={password}
         onChangeText={setPassword}
         error={errors.password}
-        placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
+        placeholder={copy.passwordPlaceholder(PASSWORD_MIN_LENGTH)}
         secureTextEntry
         autoCapitalize="none"
         autoComplete="new-password"
@@ -216,14 +229,14 @@ export function ResetPasswordScreen({
       ) : null}
 
       <AppButton
-        title={isSubmitting ? "Saving…" : "Set new password"}
+        title={isSubmitting ? copy.submitting : copy.submit}
         variant="primary"
         disabled={isSubmitting}
         onPress={handleSubmit}
       />
 
       <AppButton
-        title="Continue"
+        title={copy.continue}
         variant="secondary"
         onPress={() => goTo(backTarget)}
       />

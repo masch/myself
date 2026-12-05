@@ -8,7 +8,12 @@ import {
   isMirrorPending,
   type LocalMirrorPhase,
 } from "@/context/local-session-user";
-import { SessionProvider, useSession } from "@/context/session-context";
+import { LocaleProvider, useLocale } from "@/context/locale-context";
+import {
+  SessionProvider,
+  restoreProblemDescription,
+  useSession,
+} from "@/context/session-context";
 import {
   appShellScreens,
   deriveSessionGate,
@@ -16,6 +21,7 @@ import {
 } from "@/context/session-gate";
 import { SignOutIncompleteNotice } from "@/context/sign-out-notice";
 import { ScreenAccessGuard } from "@/features/navigation/screen-guard";
+import { dictionaryFor } from "@/i18n/dictionary";
 import { initDatabase } from "@/infrastructure/persistence/database";
 import { isDatabaseInUseError } from "@/infrastructure/persistence/database-open-error";
 import { queryClient } from "@/infrastructure/query/query-client";
@@ -33,6 +39,12 @@ import { Platform, StyleSheet, useColorScheme, View } from "react-native";
 /**
  * Global Error Boundary for Expo Router.
  * Catches unhandled runtime or database errors and displays a native recovery UI.
+ *
+ * Its words stay English on purpose: the boundary is rendered by the router *in place of*
+ * this layout, so it sits outside the `LocaleProvider` below and has no selection to read
+ * (S1 covers the auth surfaces and the session gate, not the crash surface). Migrating it
+ * needs the language to be known before the tree that owns it renders, which is a decision
+ * of its own.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
@@ -140,15 +152,17 @@ function DatabaseGate() {
  * cannot reach the database before the identity has a local row.
  */
 function SessionLoadingScreen() {
+  const copy = dictionaryFor(useLocale().locale).auth.sessionGate;
+
   return (
     <EmptyState
       testID="session-loading-screen"
       icon="sf:person.crop.circle.badge.questionmark"
       iconColor={colors.secondaryLabel}
       iconSize={48}
-      title="Restoring your session"
-      description="One moment…"
-      action={<Spinner size="md" label="Loading" />}
+      title={copy.loadingTitle}
+      description={copy.loadingDescription}
+      action={<Spinner size="md" label={copy.loadingSpinner} />}
       style={styles.gateScreen}
     />
   );
@@ -161,9 +175,16 @@ function SessionLoadingScreen() {
  * secondarily, a way into the auth tree for a user who would rather sign in. It is
  * deliberately not a sign-in form — asking a user with a valid session for a password does
  * not work against a server that is not answering.
+ *
+ * Its words are the dictionary's, chosen from the problem's *reason* (S1, T5): the service
+ * writes a message in whatever dictionary it was built with — the app builds it with none,
+ * so that message is always English — while the reason says what happened without saying
+ * it in any language.
  */
 function SessionUnavailableScreen() {
   const { restoreProblem, retryRestore, signInAnyway } = useSession();
+  const dictionary = dictionaryFor(useLocale().locale);
+  const copy = dictionary.auth.sessionGate;
 
   return (
     <EmptyState
@@ -171,20 +192,17 @@ function SessionUnavailableScreen() {
       icon="sf:wifi.exclamationmark"
       iconColor={colors.systemOrange}
       iconSize={48}
-      title="Can't reach the server"
-      description={
-        restoreProblem?.message ??
-        "Your session could not be restored. Try again, or sign in again."
-      }
+      title={copy.unavailableTitle}
+      description={restoreProblemDescription(restoreProblem, dictionary)}
       action={
         <View style={styles.gateActions}>
           <AppButton
-            title="Try again"
+            title={copy.retry}
             variant="primary"
             onPress={retryRestore}
           />
           <AppButton
-            title="Sign in anyway"
+            title={copy.signInAnyway}
             variant="secondary"
             onPress={signInAnyway}
           />
@@ -202,6 +220,10 @@ function SessionUnavailableScreen() {
  */
 function AppShell({ mode }: { mode: AppShellMode }) {
   const colorScheme = useColorScheme();
+  // The navigator's own titles are copy too: the auth branch's header is read from the
+  // dictionary of the active language (S1). The app branch's titles are the screens of the
+  // signed-in tree, which this feature does not migrate.
+  const dictionary = dictionaryFor(useLocale().locale);
 
   // The guards are what enforce the gate: a screen tree whose guard is false is not
   // registered in the navigator, so an unauthenticated client has no app route to reach
@@ -229,7 +251,9 @@ function AppShell({ mode }: { mode: AppShellMode }) {
             <Stack.Screen name="sign-up" options={{ headerShown: false }} />
             <Stack.Screen
               name="forgot-password"
-              options={{ headerTitle: "Reset password" }}
+              options={{
+                headerTitle: dictionary.auth.forgotPassword.headerTitle,
+              }}
             />
           </Stack.Protected>
           <Stack.Protected guard={showAppScreens}>
@@ -378,13 +402,49 @@ function SessionTree() {
 }
 
 /**
- * Wraps the app in the session the whole authenticated tree reads (`S13`).
+ * Shown while the stored language is being read, instead of a sentence in a language the
+ * person may not read (S5).
+ *
+ * It says nothing on purpose: the preference it is waiting for is what decides which
+ * language any words here would be written in, so a caption would be the very flash this
+ * screen exists to prevent. The app's own spinner carries the accessible name.
+ */
+function LocaleLoadingScreen() {
+  return (
+    <View testID="locale-loading-screen" style={styles.blankGateScreen}>
+      <Spinner size="md" />
+    </View>
+  );
+}
+
+/**
+ * The tree, withheld until the language it renders in is known (S2, S5).
+ *
+ * The auth screens are the reason the gate is here rather than inside the signed-in branch:
+ * they render before a session is restored, and they must already be in the stored language.
+ * Only the rendering waits — the session restore below starts at the same time, so a launch
+ * is not serialized behind a key-value read.
+ */
+function LocaleGate() {
+  const { isHydrated } = useLocale();
+
+  return isHydrated ? <SessionTree /> : <LocaleLoadingScreen />;
+}
+
+/**
+ * Wraps the app in the language it renders (S2) and the session it reads (S13).
+ *
+ * The locale provider is the outer one: `LocaleGate` sits inside the session provider so the
+ * restore and the key-value read overlap, while every screen — including the auth branch —
+ * renders only once the language is known.
  */
 function AppNavigation() {
   return (
-    <SessionProvider>
-      <SessionTree />
-    </SessionProvider>
+    <LocaleProvider>
+      <SessionProvider>
+        <LocaleGate />
+      </SessionProvider>
+    </LocaleProvider>
   );
 }
 
@@ -414,6 +474,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.systemBackground,
     padding: spacing.xl,
+    justifyContent: "center",
+  },
+  blankGateScreen: {
+    flex: 1,
+    backgroundColor: colors.systemBackground,
+    alignItems: "center",
     justifyContent: "center",
   },
   gateActions: {

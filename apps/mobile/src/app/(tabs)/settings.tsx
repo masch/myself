@@ -10,8 +10,10 @@ import {
   ThemedText,
 } from "@/components";
 
+import { useLocale } from "@/context/locale-context";
 import { useSession } from "@/context/session-context";
 import { runSignOutSequence } from "@/features/auth/sign-out";
+import { LOCALES, type Locale } from "@/i18n/locale";
 import { resetDatabase } from "@/infrastructure/persistence/database";
 import {
   colors,
@@ -48,11 +50,29 @@ const THEMES = [
   { id: "dark", label: "Dark" },
 ];
 
-const LANGUAGES = [
-  { id: "en", label: "English" },
-  { id: "es", label: "Español" },
-  { id: "fr", label: "Français" },
-];
+/**
+ * How each language names itself, in that language (S4).
+ *
+ * A language is never translated: "English" and "Español" read the same whichever one is in
+ * use, so a person who cannot read the current language can still find their own. This is the
+ * only place the names live; the list itself is the store's (below).
+ */
+const LANGUAGE_NAMES: Record<Locale, string> = {
+  en: "English",
+  es: "Español",
+};
+
+/**
+ * The languages the selector offers, derived from the store's own list (S4).
+ *
+ * Derived rather than written out, because two hand-kept lists is how the picker ended up
+ * offering a language the store could not hold: this one cannot disagree with the type or with
+ * what the provider renders.
+ */
+const LANGUAGES: { id: Locale; label: string }[] = LOCALES.map((id) => ({
+  id,
+  label: LANGUAGE_NAMES[id],
+}));
 
 /**
  * What the screen says about the sign-out control itself.
@@ -74,13 +94,16 @@ function SettingsScreen() {
   const router = useRouter();
   const { user, signOut, isSigningOut: isSignOutInFlight } = useSession();
 
+  // The language is not this screen's to own (S2, S4): the provider holds it, the selector
+  // sets it, and setting it stores the choice so the next launch reads it back.
+  const { locale, setLocale } = useLocale();
+
   // State for controls
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [biometricsEnabled, setBiometricsEnabled] = useState(false);
   const [analyticsEnabled, setAnalyticsEnabled] = useState(true);
   const [volume, setVolume] = useState(0.75);
   const [selectedTheme, setSelectedTheme] = useState<string>("system");
-  const [selectedLanguage, setSelectedLanguage] = useState<string>("en");
   const [isAboutSheetOpen, setIsAboutSheetOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -289,14 +312,17 @@ function SettingsScreen() {
                 }
                 trailing={
                   <ExpoPicker
-                    selectedValue={selectedLanguage}
-                    onValueChange={(val) => setSelectedLanguage(val as string)}
+                    selectedValue={locale}
+                    onValueChange={(val) => void setLocale(val as Locale)}
                     appearance="menu"
                   >
-                    <ExpoPicker.Item label="English" value="en" />
-                    <ExpoPicker.Item label="Español" value="es" />
-                    <ExpoPicker.Item label="Français" value="fr" />
-                    <ExpoPicker.Item label="Deutsch" value="de" />
+                    {LANGUAGES.map((language) => (
+                      <ExpoPicker.Item
+                        key={language.id}
+                        label={language.label}
+                        value={language.id}
+                      />
+                    ))}
                   </ExpoPicker>
                 }
               >
@@ -541,8 +567,8 @@ function SettingsScreen() {
           }
           trailing={
             <NativePicker
-              value={selectedLanguage}
-              onValueChange={setSelectedLanguage}
+              value={locale}
+              onValueChange={(val) => void setLocale(val)}
               options={LANGUAGES.map((l) => ({ label: l.label, value: l.id }))}
             />
           }

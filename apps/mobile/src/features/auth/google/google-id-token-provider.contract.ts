@@ -87,11 +87,31 @@ export interface GoogleSignInControlHandlers {
  * Deliberately not `AuthenticationError`: nothing was refused by this app's server, so the
  * screen must not present it as a rejected sign-in. The message is written here, not
  * passed through from Google, because Google's own errors are not user-facing prose.
+ *
+ * The message is not what a person reads, though: the screen renders a line of the
+ * dictionary for the *kind* (S1, S7), so a Spanish build says it in Spanish while these
+ * sentences stay the English record of what the platform refused to do. `kind` is the one
+ * thing a screen branches on, and it is as narrow as the advice it carries, because two
+ * refusals that ask a person to do different things must not collapse into one sentence:
+ *
+ * - `cancelled` — the person closed the window. Nothing went wrong; they can try again.
+ * - `not-shown` — the browser refused to display a window at all, so a third-party
+ *   sign-in setting is what has to change.
+ * - `could-not-load` — Google's script did not arrive, which is a connection to check.
+ * - `unusable` — the fallback for every other "no token": nothing configured, a script
+ *   that never answered, or a platform with no provider at all.
  */
+export type GoogleSignInErrorKind =
+  "cancelled" | "not-shown" | "could-not-load" | "unusable";
+
 export class GoogleSignInError extends Error {
-  constructor(message: string) {
+  /** Which dictionary line this refusal is told with. */
+  readonly kind: GoogleSignInErrorKind;
+
+  constructor(message: string, kind: GoogleSignInErrorKind = "unusable") {
     super(message);
     this.name = "GoogleSignInError";
+    this.kind = kind;
   }
 }
 

@@ -14,24 +14,32 @@ test.describe("password reset and verification links", () => {
   }) => {
     await page.goto("/sign-in");
 
+    // Every sentence here is the Spanish one the app renders by default (S1, S3): the
+    // sign-in link, the pushed screen's own copy and the outcome line all come from the
+    // dictionary, so the spec drives the same words a first-time visitor reads.
     // The entry point is one press from the only screen a signed-out user can reach.
-    await page.getByRole("link", { name: "Reset it" }).click();
-    await expect(page.getByText("Reset your password")).toBeVisible({
-      timeout: 15000,
-    });
+    await page.getByRole("link", { name: "Restablecerla" }).click();
+    // The screen's title and the stack header are the same sentence in Spanish
+    // ("Restablecé tu contraseña"), so the text is ambiguous by design and the unique
+    // subtitle is what proves the pushed screen is the one on top.
+    await expect(
+      page.getByText(
+        "Podemos enviarte un enlace por email para elegir una contraseña nueva.",
+      ),
+    ).toBeVisible({ timeout: 15000 });
 
     // `.last()` because the stack keeps the sign-in screen mounted underneath and both
     // carry the same accessible field name; the pushed screen is the newest one.
     await page
-      .getByLabel("Email address")
+      .getByLabel("Email", { exact: true })
       .last()
       .fill("nobody-in-this-db@example.com");
-    await page.getByRole("button", { name: "Send reset link" }).click();
+    await page.getByRole("button", { name: "Enviar enlace" }).click();
 
     // The same sentence is what an existing account would get (the API answers identically
     // in the same time), so the form cannot be used to probe for addresses.
     await expect(page.getByTestId("reset-request-sent")).toContainText(
-      "If an account exists",
+      "Si existe una cuenta",
       { timeout: 15000 },
     );
   });
@@ -42,14 +50,15 @@ test.describe("password reset and verification links", () => {
     // `myself://reset-password?token=…` on a browser is the same route with the same query.
     await page.goto("/reset-password?token=stub-token-from-a-link");
 
-    // The submit button is labelled "Set new password", so the role locator with an exact
-    // name is what keeps the field and the control apart.
+    // The submit button is labelled "Guardar contraseña nueva", which contains the field's
+    // own label ("Contraseña nueva"), so the role locator with an exact name is what keeps
+    // the field and the control apart.
     await expect(
-      page.getByRole("textbox", { name: "New password", exact: true }),
+      page.getByRole("textbox", { name: "Contraseña nueva", exact: true }),
     ).toBeVisible({ timeout: 15000 });
     // Not the sign-in form: the gate registered this route outside both branches.
     await expect(
-      page.getByRole("button", { name: "Send reset link" }),
+      page.getByRole("button", { name: "Enviar enlace" }),
     ).toHaveCount(0);
   });
 
@@ -58,12 +67,17 @@ test.describe("password reset and verification links", () => {
   }) => {
     await page.goto("/verify-email?error=TOKEN_EXPIRED");
 
+    // The expired-link sentence and never the verified one: a consumed token is never
+    // reported as success (S17), in Spanish as before.
     const outcome = page.getByTestId("verification-outcome");
-    await expect(outcome).toContainText("expired", { timeout: 15000 });
-    await expect(outcome).not.toContainText("is verified");
+    await expect(outcome).toContainText(
+      "Ese enlace de verificación venció. Iniciá sesión y pedí un email de verificación nuevo.",
+      { timeout: 15000 },
+    );
+    await expect(outcome).not.toContainText("Tu email está verificado");
 
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByLabel("Email address")).toBeVisible({
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible({
       timeout: 15000,
     });
   });

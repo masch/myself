@@ -1,4 +1,5 @@
 import type { SessionUser } from "@/infrastructure/auth/session-service";
+import { dictionaryFor, type Dictionary } from "@/i18n/dictionary";
 
 /**
  * What a reset or verification deep link means (S2, S13, S17).
@@ -38,9 +39,15 @@ export type VerificationOutcome =
  * already verified), and the library appends `error` on every failure path. So the absence
  * of an error is not an optimistic guess — it is the only success signal the protocol has,
  * and it can only come from a request that actually reached the server.
+ *
+ * The failures are worded from the caller's dictionary (S1); a caller that does not pass
+ * one gets the vocabulary's original English, which is what a caller with no language yet
+ * reads. The provider's `error` is a protocol token — English, technical, and meaningless
+ * to a reader — so an unlisted one selects a plain sentence and is never rendered (S1).
  */
 export function verificationOutcomeFromParams(
   params: LinkParams,
+  dictionary: Dictionary = dictionaryFor("en"),
 ): VerificationOutcome {
   const error = first(params.error);
   if (!error) return { status: "verified" };
@@ -48,22 +55,20 @@ export function verificationOutcomeFromParams(
   if (error === "TOKEN_EXPIRED") {
     return {
       status: "failed",
-      message:
-        "That verification link has expired. Sign in and request a new verification email.",
+      message: dictionary.auth.verifyEmail.expiredLink,
     };
   }
 
   if (error === "INVALID_TOKEN") {
     return {
       status: "failed",
-      message:
-        "That verification link is no longer valid: it may have expired or already have been used.",
+      message: dictionary.auth.verifyEmail.invalidLink,
     };
   }
 
   return {
     status: "failed",
-    message: `Your email address could not be verified (${error}).`,
+    message: dictionary.auth.verifyEmail.unverified,
   };
 }
 

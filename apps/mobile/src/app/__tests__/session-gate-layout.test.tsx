@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import React from "react";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
+import { fakeKvStore } from "@/i18n/__tests__/fake-kv-store";
 import {
   appShellScreens,
   deriveSessionGate,
@@ -102,6 +103,12 @@ mock.module("@/infrastructure/auth/password-reset-service-instance", () => ({
   passwordResetService: layoutResetService,
 }));
 
+// The reset screen reads its copy through the locale provider, which persists through
+// `expo-sqlite/kv-store`: the native module behind it has no implementation in this process.
+mock.module("expo-sqlite/kv-store", () => ({ default: fakeKvStore.module }));
+
+const { LocaleProvider } = await import("@/context/locale-context");
+const { LOCALE_STORAGE_KEY } = await import("@/i18n/locale-store");
 const { SessionProvider, useSession } =
   await import("@/context/session-context");
 const { AppButton } = await import("@/components");
@@ -121,14 +128,19 @@ function renderSignedInReset() {
   }
 
   const harness = createHookHarness();
+  // This file reads the screen's fields by their English labels, so it asks for the language
+  // those labels belong to instead of relying on the app's default (S3).
+  fakeKvStore.entries.set(LOCALE_STORAGE_KEY, "en");
   harness.render(
-    <SessionProvider service={layoutService}>
-      <Probe />
-      <ResetPasswordScreen
-        params={{ token: "the-token" }}
-        navigate={(href) => targets.push(href)}
-      />
-    </SessionProvider>,
+    <LocaleProvider>
+      <SessionProvider service={layoutService}>
+        <Probe />
+        <ResetPasswordScreen
+          params={{ token: "the-token" }}
+          navigate={(href) => targets.push(href)}
+        />
+      </SessionProvider>
+    </LocaleProvider>,
   );
 
   return {

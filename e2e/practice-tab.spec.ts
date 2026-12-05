@@ -126,9 +126,10 @@ test("the practice URLs sit behind the session gate like every other screen", as
       await page.goto(path);
 
       // Same answer `/readings` gives: the authenticated tree is not registered without a
-      // session, so the address resolves to the sign-in form.
+      // session, so the address resolves to the sign-in form, whose labels are the app's
+      // default Spanish ones (S1, S3).
       try {
-        await expect(page.getByLabel("Email address")).toBeVisible({
+        await expect(page.getByLabel("Email", { exact: true })).toBeVisible({
           timeout: 30000,
         });
       } catch (error) {

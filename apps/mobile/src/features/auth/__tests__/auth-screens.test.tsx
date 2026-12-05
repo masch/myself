@@ -3,6 +3,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { AppButton, ThemedText } from "@/components";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
+import { fakeKvStore } from "@/i18n/__tests__/fake-kv-store";
 import {
   AuthenticationError,
   type SessionService,
@@ -17,6 +18,7 @@ import {
   type GoogleSignInControlHandlers,
 } from "@/features/auth/google/google-id-token-provider.contract";
 import { AuthField } from "../auth-field";
+import { AuthSwitchLink } from "../auth-switch-link";
 
 /**
  * The auth surfaces (S13, T6c `m4`).
@@ -31,6 +33,11 @@ import { AuthField } from "../auth-field";
  * through the hook harness, because
  * a static render never runs an event handler: a sign-in the service rejects has to reach
  * the error element.
+ *
+ * Every screen reads its language from `useLocale` (S1), so each render happens beneath the
+ * real `LocaleProvider`, with a storage that answers with the language the case is about.
+ * The English cases are pinned as English, never as "whatever the default is"; the Spanish
+ * cases are the new surface the feature adds.
  */
 mock.module("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -40,6 +47,8 @@ mock.module("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: React.ReactNode }) =>
     React.createElement(React.Fragment, null, children),
 }));
+
+mock.module("expo-sqlite/kv-store", () => ({ default: fakeKvStore.module }));
 
 // The screens read their transitions from the real session provider, which binds the
 // platform token store on import; only that binding is replaced here. Mocking
@@ -70,7 +79,10 @@ const SESSION_USER = {
 const rejectingService: SessionService = {
   ...unusedService,
   async signIn() {
-    throw new AuthenticationError("Email or password is incorrect.");
+    throw new AuthenticationError("Email or password is incorrect.", {
+      code: "INVALID_EMAIL_OR_PASSWORD",
+      status: 401,
+    });
   },
 };
 
@@ -80,6 +92,17 @@ mock.module("@/infrastructure/auth/session-service-instance", () => ({
 
 const { SessionProvider, useSession } =
   await import("@/context/session-context");
+const { LocaleProvider } = await import("@/context/locale-context");
+
+/** The storage a provider reads its language from, so a screen renders in it. */
+function localeStorage(locale: "es" | "en") {
+  return {
+    async read() {
+      return locale;
+    },
+    async write() {},
+  };
+}
 
 /**
  * What a screen may be given here: the sign-in screen's one test seam (S4). Every other
@@ -97,16 +120,33 @@ beforeAll(async () => {
   SignUpScreen = signUp.SignUpScreen;
 });
 
-/** Renders a screen with the session it reads, exactly as the root stack does. */
-function renderScreen(
-  Screen: ScreenComponent,
+/** Static markup for a language: the provider's default is Spanish (S3). */
+function renderHtml(
+  locale: "es" | "en",
+  children: React.ReactNode,
   service: SessionService = unusedService,
 ): string {
   return renderToString(
-    <SessionProvider service={service}>
-      <Screen />
-    </SessionProvider>,
+    <LocaleProvider storage={localeStorage(locale)}>
+      <SessionProvider service={service}>{children}</SessionProvider>
+    </LocaleProvider>,
   );
+}
+
+/** A harness render, so state, effects and hydration all run. */
+async function harnessFor(
+  locale: "es" | "en",
+  children: React.ReactNode,
+  service: SessionService = unusedService,
+): Promise<ReturnType<typeof createHookHarness>> {
+  const harness = createHookHarness();
+  harness.render(
+    <LocaleProvider storage={localeStorage(locale)}>
+      <SessionProvider service={service}>{children}</SessionProvider>
+    </LocaleProvider>,
+  );
+  await harness.flush();
+  return harness;
 }
 
 function labelledInputs(html: string): string[] {
@@ -129,39 +169,64 @@ function buttonLabels(html: string): string[] {
   return labels;
 }
 
-describe("sign-in screen", () => {
-  it("labels the email and password inputs persistently", () => {
-    const html = renderScreen(SignInScreen);
-    const labels = labelledInputs(html);
+/** The labels the fields of a harness render received. */
+function fieldLabels(harness: ReturnType<typeof createHookHarness>): string[] {
+  return harness
+    .components()
+    .filter((component) => component.type === AuthField)
+    .map((component) => String(component.props.label));
+}
 
-    expect(labels).toContain("Email address");
-    expect(labels).toContain("Password");
+/** The titles of the buttons a harness render drew, in order. */
+function buttonTitles(harness: ReturnType<typeof createHookHarness>): string[] {
+  return harness
+    .components()
+    .filter((component) => component.type === AppButton)
+    .map((component) => String(component.props.title));
+}
+
+/** The labels of the switch links a harness render drew, in order. */
+function switchLinkLabels(
+  harness: ReturnType<typeof createHookHarness>,
+): string[] {
+  return harness
+    .components()
+    .filter((component) => component.type === AuthSwitchLink)
+    .map((component) => String(component.props.label));
+}
+
+describe("sign-in screen", () => {
+  it("labels the email and password inputs persistently in English", async () => {
+    const harness = await harnessFor("en", <SignInScreen />);
+
+    expect(fieldLabels(harness)).toEqual(["Email address", "Password"]);
   });
 
-  it("renders the submit control itself, not just the page title", () => {
-    const html = renderScreen(SignInScreen);
+  it("labels the email and password inputs persistently in Spanish (S1)", async () => {
+    const harness = await harnessFor("es", <SignInScreen />);
+
+    expect(fieldLabels(harness)).toEqual(["Email", "Contraseña"]);
+  });
+
+  it("renders the submit control itself, not just the page title", async () => {
+    const harness = await harnessFor("en", <SignInScreen />);
 
     // "Sign in" alone proves nothing: the page title contains it. The control is a button
     // whose accessible name is the action.
-    expect(buttonLabels(html)).toEqual(["Sign in"]);
-    expect(html).toContain("Create one");
-    expect(html).toContain('role="link"');
+    expect(buttonTitles(harness)).toEqual(["Sign in"]);
+    expect(switchLinkLabels(harness)).toEqual(["Reset it", "Create one"]);
+    // And the switch is still announced as a link, not as plain text.
+    expect(renderHtml("es", <SignInScreen />)).toContain('role="link"');
   });
 
   it("renders no dead Google button", () => {
-    const html = renderScreen(SignInScreen);
+    const html = renderHtml("es", <SignInScreen />);
 
     expect(html).not.toContain("Google");
   });
 
   it("shows the error element when the service rejects the sign-in", async () => {
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={rejectingService}>
-        <SignInScreen />
-      </SessionProvider>,
-    );
-    await harness.flush();
+    const harness = await harnessFor("en", <SignInScreen />, rejectingService);
 
     fillField(harness, "Email address", "myself@example.com");
     fillField(harness, "Password", "not-the-password");
@@ -180,6 +245,99 @@ describe("sign-in screen", () => {
 
     expect(errorElement(harness)).toBe("Email or password is incorrect.");
   });
+
+  it("renders the sign-in copy in Spanish (S1)", () => {
+    const html = renderHtml("es", <SignInScreen />);
+
+    expect(html).toContain("Iniciar sesión");
+    expect(html).toContain("Contraseña");
+    expect(html).toContain("Crear una");
+  });
+
+  it("shows a refused sign-in in Spanish (S1, S7)", async () => {
+    const harness = await harnessFor("es", <SignInScreen />, rejectingService);
+
+    fillField(harness, "Email", "myself@example.com");
+    fillField(harness, "Contraseña", "not-the-password");
+    await harness.flush();
+
+    const submit = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AppButton &&
+          component.props.title === "Iniciar sesión",
+      );
+    expect(submit).toBeDefined();
+
+    await (submit!.props.onPress as () => Promise<void>)();
+    await harness.flush();
+
+    expect(errorElement(harness)).toBe(
+      "El email o la contraseña son incorrectos.",
+    );
+  });
+
+  it("asks a Spanish reader for the password in Spanish (S1)", async () => {
+    const harness = await harnessFor("es", <SignInScreen />);
+
+    fillField(harness, "Email", "myself@example.com");
+    fillField(harness, "Contraseña", "   ");
+    await harness.flush();
+
+    const submit = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AppButton &&
+          component.props.title === "Iniciar sesión",
+      );
+    expect(submit).toBeDefined();
+
+    await (submit!.props.onPress as () => Promise<void>)();
+    await harness.flush();
+
+    // The rule is sign-in's own ("something was typed"), and its sentence is the
+    // dictionary's, never the English marker the schema carries (S1).
+    expect(fieldError(harness, "Contraseña")).toBe(
+      "La contraseña es obligatoria",
+    );
+  });
+
+  it("keeps an unmapped server failure out of the Spanish screen (S7)", async () => {
+    const service: SessionService = {
+      ...unusedService,
+      async signIn() {
+        throw new AuthenticationError("Internal Server Error", {
+          code: "SOME_NEW_BETTER_AUTH_CODE",
+          message: "Internal Server Error",
+          status: 500,
+        });
+      },
+    };
+
+    const harness = await harnessFor("es", <SignInScreen />, service);
+
+    fillField(harness, "Email", "myself@example.com");
+    fillField(harness, "Contraseña", "not-the-password");
+    await harness.flush();
+
+    const submit = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AppButton &&
+          component.props.title === "Iniciar sesión",
+      );
+    expect(submit).toBeDefined();
+
+    await (submit!.props.onPress as () => Promise<void>)();
+    await harness.flush();
+
+    expect(errorElement(harness)).toBe(
+      "No pudimos autenticarte. Probá de nuevo.",
+    );
+  });
 });
 
 /**
@@ -195,6 +353,17 @@ describe("sign-in screen", () => {
  * in this run, nothing is configured and nothing is rendered.
  */
 const GOOGLE_ID_TOKEN = "google-id-token-from-the-browser";
+
+/**
+ * The two sentences the web port writes for the two refusals a person can act on, verbatim
+ * (S1, S7). They are different advice — "allow third-party sign-in" is not "check your
+ * connection" — so each keeps its own kind and its own dictionary line instead of the one
+ * generic refusal the dictionary once had.
+ */
+const NOT_SHOWN_SENTENCE =
+  "This browser could not show the Google sign-in window. Allow third-party sign-in, or use your email and password.";
+const COULD_NOT_LOAD_SENTENCE =
+  "Google sign-in could not be loaded. Check your connection and try again.";
 
 /** A port that hands out one token, and counts how often it was asked to. */
 function fakeGoogleProvider(
@@ -222,28 +391,26 @@ function SessionProbe() {
 }
 
 describe("sign-in screen and the Google control (S4)", () => {
-  it("renders the control when the platform can complete it", () => {
-    const html = renderToString(
-      <SessionProvider service={unusedService}>
-        <SignInScreen googleProvider={fakeGoogleProvider()} />
-      </SessionProvider>,
+  it("renders the control when the platform can complete it", async () => {
+    const harness = await harnessFor(
+      "en",
+      <SignInScreen googleProvider={fakeGoogleProvider()} />,
     );
 
     // The copy a person reads, and the label a screen reader announces.
-    expect(buttonLabels(html)).toEqual(["Sign in", "Continue with Google"]);
+    expect(buttonTitles(harness)).toEqual(["Sign in", "Continue with Google"]);
   });
 
-  it("renders no control at all when the platform reports it cannot complete one", () => {
-    const html = renderToString(
-      <SessionProvider service={unusedService}>
-        <SignInScreen
-          googleProvider={fakeGoogleProvider({ available: false })}
-        />
-      </SessionProvider>,
+  it("renders no control at all when the platform reports it cannot complete one", async () => {
+    const harness = await harnessFor(
+      "en",
+      <SignInScreen
+        googleProvider={fakeGoogleProvider({ available: false })}
+      />,
     );
 
-    expect(html).not.toContain("Google");
-    expect(buttonLabels(html)).toEqual(["Sign in"]);
+    expect(renderHtml("es", <SignInScreen />)).not.toContain("Google");
+    expect(buttonTitles(harness)).toEqual(["Sign in"]);
   });
 
   it("exchanges the provider's token for the session the screen then holds", async () => {
@@ -258,14 +425,14 @@ describe("sign-in screen and the Google control (S4)", () => {
     };
 
     sessionUsers = [];
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={service}>
+    const harness = await harnessFor(
+      "en",
+      <>
         <SessionProbe />
         <SignInScreen googleProvider={provider} />
-      </SessionProvider>,
+      </>,
+      service,
     );
-    await harness.flush();
 
     const control = harness
       .components()
@@ -287,9 +454,9 @@ describe("sign-in screen and the Google control (S4)", () => {
   });
 
   it("shows the provider's refusal and signs nobody in when no token arrives", async () => {
-    const refusal = new GoogleSignInError(
-      "This browser could not show the Google sign-in window. Allow third-party sign-in, or use your email and password.",
-    );
+    // The provider's own sentence, i.e. the English dictionary line for this kind (S1, S7):
+    // "allow third-party sign-in" is advice no other refusal gives, so it survives verbatim.
+    const refusal = new GoogleSignInError(NOT_SHOWN_SENTENCE, "not-shown");
     const provider = fakeGoogleProvider({
       async requestIdToken() {
         throw refusal;
@@ -305,14 +472,14 @@ describe("sign-in screen and the Google control (S4)", () => {
     };
 
     sessionUsers = [];
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={service}>
+    const harness = await harnessFor(
+      "en",
+      <>
         <SessionProbe />
         <SignInScreen googleProvider={provider} />
-      </SessionProvider>,
+      </>,
+      service,
     );
-    await harness.flush();
 
     const control = harness
       .components()
@@ -324,10 +491,42 @@ describe("sign-in screen and the Google control (S4)", () => {
     await (control!.props.onPress as () => Promise<void>)();
     await harness.flush();
 
-    expect(errorElement(harness)).toBe(refusal.message);
+    expect(errorElement(harness)).toBe(NOT_SHOWN_SENTENCE);
     expect(signIns).toEqual([]);
     expect(provider.requests()).toBe(0);
     expect(sessionUsers.at(-1)).toBeNull();
+  });
+
+  it("gives a Spanish reader the same advice when the browser could not show the window (S1)", async () => {
+    const refusal = new GoogleSignInError(NOT_SHOWN_SENTENCE, "not-shown");
+    const provider = fakeGoogleProvider({
+      async requestIdToken() {
+        throw refusal;
+      },
+    });
+
+    const harness = await harnessFor(
+      "es",
+      <SignInScreen googleProvider={provider} />,
+    );
+
+    const control = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AppButton &&
+          component.props.title === "Continuar con Google",
+      );
+    expect(control).toBeDefined();
+
+    await (control!.props.onPress as () => Promise<void>)();
+    await harness.flush();
+
+    // The same two pieces of advice, in the register the rest of the dictionary uses: the
+    // provider's English sentence is the English record, never what a Spanish screen shows.
+    expect(errorElement(harness)).toBe(
+      "Este navegador no pudo mostrar la ventana de inicio de sesión de Google. Permití el inicio de sesión de terceros o usá tu email y contraseña.",
+    );
   });
 });
 
@@ -400,42 +599,37 @@ function renderingGoogleProvider(
 
 describe("sign-in screen and the control Google draws (S4)", () => {
   it("reserves the container Google draws into instead of a button of its own", () => {
-    const html = renderToString(
-      <SessionProvider service={unusedService}>
-        <SignInScreen googleProvider={renderingGoogleProvider()} />
-      </SessionProvider>,
+    const html = renderHtml(
+      "es",
+      <SignInScreen googleProvider={renderingGoogleProvider()} />,
     );
 
     // The place the port draws into, and no control of ours beside it: our "Continue with
     // Google" button cannot be the entry point on a platform that draws its own.
     expect(html).toContain('data-testid="google-sign-in-control"');
-    expect(buttonLabels(html)).toEqual(["Sign in"]);
+    expect(buttonLabels(html)).toEqual(["Iniciar sesión"]);
   });
 
   it("reserves no container when the platform cannot complete a Google sign-in", () => {
-    const html = renderToString(
-      <SessionProvider service={unusedService}>
-        <SignInScreen
-          googleProvider={renderingGoogleProvider({ available: false })}
-        />
-      </SessionProvider>,
+    const html = renderHtml(
+      "es",
+      <SignInScreen
+        googleProvider={renderingGoogleProvider({ available: false })}
+      />,
     );
 
     // `available` is still the whole gate: no client ID, no container, no button.
     expect(html).not.toContain("google-sign-in-control");
     expect(html).not.toContain("Google");
-    expect(buttonLabels(html)).toEqual(["Sign in"]);
+    expect(buttonLabels(html)).toEqual(["Iniciar sesión"]);
   });
 
   it("offers the control one mount point and never draws it again on a re-render", async () => {
     const provider = renderingGoogleProvider();
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={unusedService}>
-        <SignInScreen googleProvider={provider} />
-      </SessionProvider>,
+    const harness = await harnessFor(
+      "en",
+      <SignInScreen googleProvider={provider} />,
     );
-    await harness.flush();
 
     expect(provider.mounts()).toBe(1);
     expect(provider.containers()).toHaveLength(1);
@@ -459,14 +653,14 @@ describe("sign-in screen and the control Google draws (S4)", () => {
     };
 
     sessionUsers = [];
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={service}>
+    const harness = await harnessFor(
+      "en",
+      <>
         <SessionProbe />
         <SignInScreen googleProvider={provider} />
-      </SessionProvider>,
+      </>,
+      service,
     );
-    await harness.flush();
 
     // What a person does is press the button Google drew; Google answers on the callback
     // the port registered, and everything after it is the exchange the email form uses.
@@ -482,8 +676,11 @@ describe("sign-in screen and the control Google draws (S4)", () => {
   });
 
   it("shows the port's refusal from the control and signs nobody in", async () => {
+    // A script that never loaded is its own kind, and its own sentence: "check your
+    // connection" is not the same advice as "allow third-party sign-in".
     const refusal = new GoogleSignInError(
-      "Google sign-in could not be loaded. Check your connection and try again.",
+      COULD_NOT_LOAD_SENTENCE,
+      "could-not-load",
     );
     const provider = renderingGoogleProvider();
     const signIns: SignInInput[] = [];
@@ -496,32 +693,29 @@ describe("sign-in screen and the control Google draws (S4)", () => {
     };
 
     sessionUsers = [];
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={service}>
+    const harness = await harnessFor(
+      "en",
+      <>
         <SessionProbe />
         <SignInScreen googleProvider={provider} />
-      </SessionProvider>,
+      </>,
+      service,
     );
-    await harness.flush();
 
     provider.refuse(refusal);
     await harness.flush();
 
-    expect(errorElement(harness)).toBe(refusal.message);
+    expect(errorElement(harness)).toBe(COULD_NOT_LOAD_SENTENCE);
     expect(signIns).toEqual([]);
     expect(sessionUsers.at(-1)).toBeNull();
   });
 
   it("removes the control it drew when the screen goes away", async () => {
     const provider = renderingGoogleProvider();
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={unusedService}>
-        <SignInScreen googleProvider={provider} />
-      </SessionProvider>,
+    const harness = await harnessFor(
+      "en",
+      <SignInScreen googleProvider={provider} />,
     );
-    await harness.flush();
 
     harness.unmount();
 
@@ -530,23 +724,34 @@ describe("sign-in screen and the control Google draws (S4)", () => {
 });
 
 describe("sign-up screen", () => {
-  it("labels the name, email and password inputs persistently", () => {
-    const html = renderScreen(SignUpScreen);
-    const labels = labelledInputs(html);
+  it("labels the name, email and password inputs persistently in English", async () => {
+    const harness = await harnessFor("en", <SignUpScreen />);
 
-    expect(labels).toContain("Full name");
-    expect(labels).toContain("Email address");
-    expect(labels).toContain("Password");
+    expect(fieldLabels(harness)).toEqual([
+      "Full name",
+      "Email address",
+      "Password",
+    ]);
   });
 
-  it("renders the submit control itself, not just the page title", () => {
-    const html = renderScreen(SignUpScreen);
+  it("labels the name, email and password inputs persistently in Spanish (S1)", async () => {
+    const harness = await harnessFor("es", <SignUpScreen />);
+
+    expect(fieldLabels(harness)).toEqual([
+      "Nombre completo",
+      "Email",
+      "Contraseña",
+    ]);
+  });
+
+  it("renders the submit control itself, not just the page title", async () => {
+    const harness = await harnessFor("en", <SignUpScreen />);
 
     // The title and the button share the text on purpose, so the assertion is on the
     // control: a page with no submit button must fail here.
-    expect(buttonLabels(html)).toEqual(["Create account"]);
-    expect(html).toContain("Sign in");
-    expect(html).toContain('role="link"');
+    expect(buttonTitles(harness)).toEqual(["Create account"]);
+    expect(switchLinkLabels(harness)).toEqual(["Sign in"]);
+    expect(renderHtml("es", <SignUpScreen />)).toContain('role="link"');
   });
 
   it("creates an account with exactly what the form collected (S17)", async () => {
@@ -562,13 +767,7 @@ describe("sign-up screen", () => {
       },
     };
 
-    const harness = createHookHarness();
-    harness.render(
-      <SessionProvider service={recordingService}>
-        <SignUpScreen />
-      </SessionProvider>,
-    );
-    await harness.flush();
+    const harness = await harnessFor("en", <SignUpScreen />, recordingService);
 
     fillField(harness, "Full name", "Ada Lovelace");
     fillField(harness, "Email address", "ada@example.com");
@@ -594,6 +793,36 @@ describe("sign-up screen", () => {
         password: "a-long-enough-password",
       },
     ]);
+  });
+
+  it("says the name and the whitespace password in Spanish (S1)", async () => {
+    const harness = await harnessFor("es", <SignUpScreen />);
+
+    fillField(harness, "Nombre completo", "   ");
+    fillField(harness, "Email", "ada@example.com");
+    fillField(harness, "Contraseña", "        ");
+    await harness.flush();
+
+    const submit = harness
+      .components()
+      .find(
+        (component) =>
+          component.type === AppButton &&
+          component.props.title === "Crear cuenta",
+      );
+    expect(submit).toBeDefined();
+
+    await (submit!.props.onPress as () => Promise<void>)();
+    await harness.flush();
+
+    // Both rules belong to the shared schemas, which word themselves in English; the form
+    // is where they become the sentence a Spanish reader can act on.
+    expect(fieldError(harness, "Nombre completo")).toBe(
+      "El nombre es obligatorio",
+    );
+    expect(fieldError(harness, "Contraseña")).toBe(
+      "La contraseña no puede tener solo espacios.",
+    );
   });
 });
 
@@ -625,4 +854,18 @@ function errorElement(
         component.props.testID === "auth-error",
     );
   return element ? String(element.props.children) : null;
+}
+
+/** The error the field labelled `label` is showing, or `undefined` when it shows none. */
+function fieldError(
+  harness: ReturnType<typeof createHookHarness>,
+  label: string,
+): string | undefined {
+  const field = harness
+    .components()
+    .find(
+      (component) =>
+        component.type === AuthField && component.props.label === label,
+    );
+  return field?.props.error as string | undefined;
 }

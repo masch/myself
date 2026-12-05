@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { AppButton, ScreenContainer, ThemedText } from "@/components";
+import { useLocale } from "@/context/locale-context";
 import { useSession } from "@/context/session-context";
+import { dictionaryFor, type Dictionary } from "@/i18n/dictionary";
 import {
   GoogleSignInError,
   type GoogleControlContainer,
   type GoogleIdTokenProvider,
   type GoogleSignInControlHandlers,
+  type GoogleSignInErrorKind,
 } from "@/features/auth/google/google-id-token-provider.contract";
 import { googleIdTokenProvider } from "@/features/auth/google/google-id-token-provider";
 import {
@@ -54,15 +57,51 @@ export interface SignInScreenProps {
  * from this app's server, `GoogleSignInError` for a Google window that never produced a
  * token. Anything else is a bug and gets the generic line rather than a library message.
  */
-function describeSignInFailure(error: unknown): string {
-  if (error instanceof AuthenticationError) return error.message;
-  if (error instanceof GoogleSignInError) return error.message;
-  return describeAuthFailure(null);
+function describeSignInFailure(error: unknown, dictionary: Dictionary): string {
+  if (error instanceof AuthenticationError) {
+    // The refusal is worded again here, not shown as the service wrote it (S7): the
+    // service does not know which language is selected, and an unmapped code must land on
+    // this dictionary's generic line instead of the server's English message.
+    return describeAuthFailure(error.failure, dictionary);
+  }
+  if (error instanceof GoogleSignInError) {
+    // The provider reports what kind of refusal it was, not how to word it: the closed
+    // window is a person changing their mind, a window the browser would not show asks for a
+    // third-party sign-in setting, and a script that never arrived asks for the connection —
+    // so each kind keeps its own sentence instead of one generic refusal (S1, S7).
+    return describeGoogleRefusal(error.kind, dictionary);
+  }
+  return describeAuthFailure(null, dictionary);
+}
+
+/**
+ * The dictionary line for one Google refusal (S1, S7).
+ *
+ * Exhaustive over the kinds and with no `default`: a kind the dictionary cannot word is a
+ * type error here rather than a screen that stays silent about a refused sign-in.
+ */
+function describeGoogleRefusal(
+  kind: GoogleSignInErrorKind,
+  dictionary: Dictionary,
+): string {
+  switch (kind) {
+    case "cancelled":
+      return dictionary.auth.errors.googleCancelled;
+    case "not-shown":
+      return dictionary.auth.errors.googleNotShown;
+    case "could-not-load":
+      return dictionary.auth.errors.googleCouldNotLoad;
+    case "unusable":
+      return dictionary.auth.errors.googleUnusable;
+  }
 }
 
 export function SignInScreen({
   googleProvider = googleIdTokenProvider,
 }: SignInScreenProps = {}) {
+  const { locale } = useLocale();
+  const dictionary = dictionaryFor(locale);
+  const copy = dictionary.auth.signIn;
   const { signIn } = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -79,7 +118,7 @@ export function SignInScreen({
   const handleSubmit = async () => {
     if (isSubmitting) return;
 
-    const result = validateSignInForm({ email, password });
+    const result = validateSignInForm({ email, password }, dictionary);
     if (!result.ok) {
       setErrors(result.errors);
       setFormError(null);
@@ -92,7 +131,7 @@ export function SignInScreen({
     try {
       await signIn(result.values);
     } catch (error) {
-      setFormError(describeSignInFailure(error));
+      setFormError(describeSignInFailure(error, dictionary));
     } finally {
       setIsSubmitting(false);
     }
@@ -115,7 +154,7 @@ export function SignInScreen({
     try {
       await signIn({ idToken: await token() });
     } catch (error) {
-      setFormError(describeSignInFailure(error));
+      setFormError(describeSignInFailure(error, dictionary));
     } finally {
       setIsGoogleSubmitting(false);
     }
@@ -140,7 +179,7 @@ export function SignInScreen({
     googleControlHandlers.current = {
       onCredential: (idToken) => void settleGoogleSignIn(() => idToken),
       onRefusal: (error) => {
-        setFormError(describeSignInFailure(error));
+        setFormError(describeSignInFailure(error, dictionary));
       },
     };
   });
@@ -174,18 +213,19 @@ export function SignInScreen({
   return (
     <ScreenContainer.Scroll>
       <View style={styles.header}>
-        <ThemedText variant="largeTitle">Sign in</ThemedText>
+        <ThemedText variant="largeTitle">{copy.title}</ThemedText>
         <ThemedText variant="body" color={colors.secondaryLabel}>
-          Use your email and password to continue.
+          {copy.subtitle}
         </ThemedText>
       </View>
 
       <AuthField
-        label="Email address"
+        errorId="Email address"
+        label={copy.emailLabel}
         value={email}
         onChangeText={setEmail}
         error={errors.email}
-        placeholder="you@example.com"
+        placeholder={copy.emailPlaceholder}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
@@ -194,11 +234,12 @@ export function SignInScreen({
       />
 
       <AuthField
-        label="Password"
+        errorId="Password"
+        label={copy.passwordLabel}
         value={password}
         onChangeText={setPassword}
         error={errors.password}
-        placeholder="Your password"
+        placeholder={copy.passwordPlaceholder}
         secureTextEntry
         autoCapitalize="none"
         autoComplete="current-password"
@@ -217,7 +258,7 @@ export function SignInScreen({
       ) : null}
 
       <AppButton
-        title={isSubmitting ? "Signing in…" : "Sign in"}
+        title={isSubmitting ? copy.submitting : copy.submit}
         variant="primary"
         disabled={isSubmitting}
         onPress={handleSubmit}
@@ -240,7 +281,7 @@ export function SignInScreen({
 
       {googleProvider.available && !drawsGoogleControl ? (
         <AppButton
-          title={isGoogleSubmitting ? "Connecting…" : "Continue with Google"}
+          title={isGoogleSubmitting ? copy.googleSubmitting : copy.googleSubmit}
           variant="secondary"
           disabled={isSubmitting || isGoogleSubmitting}
           onPress={handleGooglePress}
@@ -254,14 +295,14 @@ export function SignInScreen({
       */}
       <AuthSwitchLink
         href="/forgot-password"
-        prompt="Forgot your password?"
-        label="Reset it"
+        prompt={copy.forgotPrompt}
+        label={copy.forgotAction}
       />
 
       <AuthSwitchLink
         href="/sign-up"
-        prompt="No account yet?"
-        label="Create one"
+        prompt={copy.noAccountPrompt}
+        label={copy.createAccountAction}
       />
     </ScreenContainer.Scroll>
   );

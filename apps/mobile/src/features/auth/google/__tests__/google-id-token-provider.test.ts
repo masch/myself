@@ -39,5 +39,8 @@ describe("the native Google ID token provider (S4)", () => {
     // the one loaded here, and not the web one, which refuses differently.
     expect((failure as Error).message).toBe(GOOGLE_SIGN_IN_UNAVAILABLE);
     expect((failure as Error).message).toContain("email and password");
+    // Nothing was cancelled: this platform simply cannot produce a token, which is the
+    // kind the screen tells with the "unusable" line (S1).
+    expect((failure as GoogleSignInError).kind).toBe("unusable");
   });
 });
