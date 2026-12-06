@@ -33,7 +33,7 @@ test("the proposal radios toggle the requested cart lines independently", async 
 
   await page
     .getByRole("button", {
-      name: "Pedir match por Vermut Rosso (muy bueno)",
+      name: "Proponer intercambio por Vermut Rosso (muy bueno)",
       exact: true,
     })
     .click();

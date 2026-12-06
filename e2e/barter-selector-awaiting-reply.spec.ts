@@ -27,7 +27,7 @@ test("the selector flags the producer that owes an answer", async ({
   // names only the wanted side, so the tapped card is the whole cart.
   await page
     .getByRole("button", {
-      name: "Pedir match por Aceite de coco virgen excelente calidad",
+      name: "Proponer intercambio por Aceite de coco virgen excelente calidad",
       exact: true,
     })
     .click();

@@ -44,7 +44,7 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
     await page.getByTestId("gondola-search-input").fill("vermut rosso");
     await page
       .getByRole("button", {
-        name: "Pedir match por Vermut Rosso (muy bueno)",
+        name: "Proponer intercambio por Vermut Rosso (muy bueno)",
         exact: true,
       })
       .click();
@@ -95,7 +95,7 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
     await page.getByTestId("gondola-search-input").fill("aceite de coco");
     await page
       .getByRole("button", {
-        name: "Pedir match por Aceite de coco virgen excelente calidad",
+        name: "Proponer intercambio por Aceite de coco virgen excelente calidad",
         exact: true,
       })
       .click();
