@@ -135,7 +135,7 @@ export function OfferBuilderModal({
             })}
             <View style={styles.requestMeta}>
               <Badge
-                label={`${match.totalPap} PAP ($${match.papSnapshotArs.toLocaleString("es-AR")})`}
+                label={`${match.totalPap} PAP`}
                 variant="primary"
                 size="sm"
               />

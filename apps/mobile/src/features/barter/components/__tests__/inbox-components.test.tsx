@@ -341,3 +341,20 @@ describe("Inbox entry row: the count says what it means", () => {
     expect(empty).not.toContain("espera tu respuesta");
   });
 });
+
+describe("Inbox entry row: the rendered row carries its role and reason", () => {
+  it("announces a button with the count in its name, and a plain name when idle", () => {
+    const waiting = renderToString(
+      <InboxEntryRow awaitingCount={2} onPress={() => {}} />,
+    );
+    expect(waiting).toContain('role="button"');
+    expect(waiting).toContain(
+      'aria-label="Bandeja de Trueques. 2 trueques esperan tu respuesta"',
+    );
+
+    const idle = renderToString(
+      <InboxEntryRow awaitingCount={0} onPress={() => {}} />,
+    );
+    expect(idle).toContain('aria-label="Bandeja de Trueques"');
+  });
+});

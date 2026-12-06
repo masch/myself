@@ -215,9 +215,10 @@ function CartLineList({
 }) {
   return (
     <View style={styles.exchangeLines}>
-      {lines.map((line) => (
+      {lines.map((line, index) => (
         <ThemedText
-          key={line.packageId}
+          // A peer payload may repeat a package; the index keeps the key unique.
+          key={`${line.packageId}-${index}`}
           variant="callout"
           style={styles.exchangeLine}
         >

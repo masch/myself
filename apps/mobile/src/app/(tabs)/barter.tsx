@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, StyleSheet } from "react-native";
 import { router } from "expo-router";
 import {
@@ -16,6 +16,7 @@ import {
   GondolaSearch,
   TradeProposalModal,
   InboxEntryRow,
+  isAwaitingReply,
   useGondolaParams,
   filterGondolaPackages,
   toggleProducerFilter,
@@ -77,6 +78,7 @@ export default function BarterScreen() {
     setMaxDistanceKm,
     setProducerFilter,
     createTradeProposal,
+    checkExpiredMatches,
     resetToSeed,
   } = useBarter();
 
@@ -108,12 +110,21 @@ export default function BarterScreen() {
     },
   });
 
+  // Expiry is lazy, so the screen that counts owed answers settles it first:
+  // the badge then reads the same statuses the inbox cards show. The predicate
+  // itself comes from the inbox, so the two can never disagree about who owes
+  // what.
+  useEffect(() => {
+    checkExpiredMatches();
+  }, [checkExpiredMatches]);
+
   // Proposals waiting on the active producer's decision: only a request it
   // received has an answer owed. Its own pending proposals wait on the other
   // side, so they are not counted here.
-  const actionableCount = incomingMatches.filter(
-    (m) => m.status === "PENDING",
-  ).length;
+  const actionableCount = activeProducer
+    ? incomingMatches.filter((m) => isAwaitingReply(m, activeProducer.id))
+        .length
+    : 0;
 
   // The search and the two chip filters narrow the same list, so the header count
   // and the empty state always describe what is on screen.
