@@ -83,7 +83,6 @@ const MATCH: TradeMatch = {
   targetLines: [{ packageId: "cat-5", units: 1 }],
   papSnapshotArs: 50000,
   totalPap: 1,
-  round: 0,
   status: "WAITING_DELIVERY",
   deliveryConfirmation: {
     confirmedByRequester: false,
@@ -171,14 +170,17 @@ describe("external state: empty lists and rejected commands", () => {
     expect(store.getState().packages).toEqual(SEED_PACKAGES);
 
     const bytesBefore = mem.get(STORAGE_KEY);
-    expect(() => store.acceptTradeMatch(MATCH.id)).toThrow(
-      `Match ${MATCH.id} not found`,
-    );
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: MATCH.id,
+        producerId: PRODUCER_IDS.QUESO,
+        offeredLines: [{ packageId: "cat-890", units: 1 }],
+      }),
+    ).toThrow(`Match ${MATCH.id} not found`);
     expect(() =>
       store.createTradeProposal({
         requesterId: PRODUCER_IDS.VERMUT,
         targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "pkg-ghost", units: 1 }],
         targetLines: [{ packageId: "pkg-ghost", units: 1 }],
       }),
     ).toThrow("Specified product packages not found in catalog");

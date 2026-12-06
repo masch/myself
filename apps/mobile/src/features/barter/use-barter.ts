@@ -25,7 +25,7 @@ export function useBarter(): BarterState & {
   createTradeProposal: typeof globalBarterStore.createTradeProposal;
   acceptTradeMatch: typeof globalBarterStore.acceptTradeMatch;
   rejectTradeMatch: typeof globalBarterStore.rejectTradeMatch;
-  counterOfferTradeMatch: typeof globalBarterStore.counterOfferTradeMatch;
+  withdrawTradeProposal: typeof globalBarterStore.withdrawTradeProposal;
   confirmDelivery: typeof globalBarterStore.confirmDelivery;
   cancelTradeMatch: typeof globalBarterStore.cancelTradeMatch;
   checkExpiredMatches: typeof globalBarterStore.checkExpiredMatches;
@@ -88,7 +88,7 @@ export function useBarter(): BarterState & {
     createTradeProposal: globalBarterStore.createTradeProposal,
     acceptTradeMatch: globalBarterStore.acceptTradeMatch,
     rejectTradeMatch: globalBarterStore.rejectTradeMatch,
-    counterOfferTradeMatch: globalBarterStore.counterOfferTradeMatch,
+    withdrawTradeProposal: globalBarterStore.withdrawTradeProposal,
     confirmDelivery: globalBarterStore.confirmDelivery,
     cancelTradeMatch: globalBarterStore.cancelTradeMatch,
     checkExpiredMatches: globalBarterStore.checkExpiredMatches,

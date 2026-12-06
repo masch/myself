@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { View, StyleSheet } from "react-native";
 import { Card, ThemedText, AppButton, Badge } from "@/components";
 import { colors, fontWeights, spacing, radius } from "@/theme";
@@ -10,7 +10,7 @@ import type {
   TradeMatchStatus,
 } from "@myself/shared";
 import { getMatchActionAvailability, type TradeRole } from "../inbox-utils";
-import { MAX_COUNTER_ROUNDS } from "@myself/shared";
+import { describeCartSide } from "../cart-draft";
 
 const STATUS_DISPLAY: Record<
   TradeMatchStatus,
@@ -20,7 +20,6 @@ const STATUS_DISPLAY: Record<
   }
 > = {
   PENDING: { label: "Pendiente", variant: "warning" },
-  COUNTER_OFFERED: { label: "Contraoferta", variant: "primary" },
   ACCEPTED: { label: "Aceptado", variant: "success" },
   WAITING_DELIVERY: { label: "Entrega en curso", variant: "primary" },
   COMPLETED: { label: "Completado", variant: "success" },
@@ -31,17 +30,20 @@ const STATUS_DISPLAY: Record<
     variant: "neutral",
   },
   CANCELLED_BY_PRODUCER: { label: "Cancelado", variant: "neutral" },
+  CANCELLED_BY_REQUESTER: { label: "Retirado", variant: "neutral" },
 };
 
 interface TradeMatchCardProps {
   match: TradeMatch;
   role: TradeRole;
   otherProducer: Producer | undefined;
-  /** Every package the two carts may name, for title lookup. */
+  /** Every package the carts may name, for title lookup. */
   packages: ProductPackage[];
-  onAccept: (matchId: string) => void;
+  /** The target answers a request by building the offered cart. */
+  onAccept: (match: TradeMatch) => void;
   onReject: (matchId: string) => void;
-  onCounterOffer: (match: TradeMatch) => void;
+  /** The requester retracts its own unanswered proposal. */
+  onWithdraw: (matchId: string) => void;
   onOpenTrade?: (matchId: string) => void;
 }
 
@@ -52,36 +54,23 @@ export function TradeMatchCard({
   packages,
   onAccept,
   onReject,
-  onCounterOffer,
+  onWithdraw,
   onOpenTrade,
 }: TradeMatchCardProps) {
-  // Rule 9 at the limit leaves only accept/reject; rule 8's ping-pong means
-  // the round decides whose turn it is.
-  // One title lookup per card render, not one scan per cart line: the catalog
-  // carries ~1500 packages and longer carts would multiply the scans.
-  const titlesById = useMemo(
-    () => new Map(packages.map((p) => [p.id, p.title])),
-    [packages],
-  );
-  const describe = (lines: TradeLine[]) =>
-    lines
-      .map(
-        (line) =>
-          `${titlesById.get(line.packageId) ?? line.packageId} ×${line.units}`,
-      )
-      .join(" · ");
-  const actions = getMatchActionAvailability(
-    match.status,
-    role,
-    match.round < MAX_COUNTER_ROUNDS,
-    match.round,
-  );
+  // Every cart is described through the shared formatter, so the card, the
+  // delivery screen and the inbox read the same carts the same way.
+  const describe = (lines: TradeLine[]) => describeCartSide(lines, packages);
+  const actions = getMatchActionAvailability(match.status, role);
   const statusDisplay = STATUS_DISPLAY[match.status];
   const hasActions =
-    actions.canAccept || actions.canReject || actions.canCounterOffer;
+    actions.canAccept || actions.canReject || actions.canWithdraw;
 
-  const isActiveProposal =
-    match.status === "PENDING" || match.status === "COUNTER_OFFERED";
+  // A live proposal carries one side only: what the requester asked for. The
+  // offered cart exists from the accept on (S1, S9), so the two-sided summary
+  // appears exactly when there is a second cart to show.
+  const hasOfferedSide = match.offeredLines.length > 0;
+
+  const isActiveProposal = match.status === "PENDING";
   const expiresLabel = isActiveProposal
     ? `Vence ${new Date(match.expiresAt).toLocaleString("es-AR", {
         day: "2-digit",
@@ -108,17 +97,21 @@ export function TradeMatchCard({
 
       {/* Exchange summary */}
       <View style={styles.exchangeRow}>
-        <View style={styles.exchangeSide}>
-          <ThemedText variant="caption1" style={styles.exchangeLabel}>
-            {role === "target" ? "TE OFRECEN" : "OFRECÉS"}
+        {hasOfferedSide ? (
+          <View style={styles.exchangeSide}>
+            <ThemedText variant="caption1" style={styles.exchangeLabel}>
+              {role === "target" ? "TE OFRECEN" : "OFRECÉS"}
+            </ThemedText>
+            <ThemedText variant="callout" style={styles.exchangeTitle}>
+              {describe(match.offeredLines)}
+            </ThemedText>
+          </View>
+        ) : null}
+        {hasOfferedSide ? (
+          <ThemedText variant="title2" style={styles.exchangeArrow}>
+            ⇄
           </ThemedText>
-          <ThemedText variant="callout" style={styles.exchangeTitle}>
-            {describe(match.offeredLines)}
-          </ThemedText>
-        </View>
-        <ThemedText variant="title2" style={styles.exchangeArrow}>
-          ⇄
-        </ThemedText>
+        ) : null}
         <View style={styles.exchangeSide}>
           <ThemedText variant="caption1" style={styles.exchangeLabel}>
             {role === "target" ? "PIDEN DE VOS" : "PEDÍS"}
@@ -142,13 +135,6 @@ export function TradeMatchCard({
         ) : null}
       </View>
 
-      {/* Negotiation history: the totals chain (issue #162 rules 7-8). */}
-      {match.round > 0 ? (
-        <ThemedText variant="caption1" style={styles.counterNote}>
-          🔄 Ronda {match.round} de {match.totalPap} ↔ {match.totalPap} PAP.
-        </ThemedText>
-      ) : null}
-
       {/* Delivery state (handshake detail lives in the trade screen) */}
       {match.status === "WAITING_DELIVERY" ? (
         <ThemedText variant="caption1" style={styles.deliveryNote}>
@@ -165,10 +151,10 @@ export function TradeMatchCard({
         </ThemedText>
       ) : null}
 
-      {/* Turn indicator */}
+      {/* Who owes the answer: the side that cannot act sees who it waits on. */}
       {actions.awaitingResponseFrom ? (
         <ThemedText variant="caption1" style={styles.waitingNote}>
-          ⏳ Esperando respuesta de la otra parte.
+          ⏳ Esperando respuesta de {otherProducer?.name ?? "la otra parte"}.
         </ThemedText>
       ) : null}
 
@@ -195,19 +181,22 @@ export function TradeMatchCard({
               style={styles.actionBtn}
             />
           ) : null}
-          {actions.canCounterOffer ? (
+          {actions.canWithdraw ? (
             <AppButton
-              title="Contraofertar"
+              title="Retirar propuesta"
               variant="secondary"
-              onPress={() => onCounterOffer(match)}
+              onPress={() => onWithdraw(match.id)}
               style={styles.actionBtn}
             />
           ) : null}
           {actions.canAccept ? (
             <AppButton
-              title="Aceptar"
+              // The target no longer answers with a single tap: it opens the
+              // builder and composes the cart it gives back, so the label
+              // names the review, not a decision it has not made yet.
+              title="Revisar propuesta"
               variant="primary"
-              onPress={() => onAccept(match.id)}
+              onPress={() => onAccept(match)}
               style={styles.actionBtn}
             />
           ) : null}
@@ -261,10 +250,6 @@ const styles = StyleSheet.create({
   },
   expiry: {
     color: colors.secondaryLabel,
-  },
-  counterNote: {
-    color: colors.secondaryLabel,
-    fontStyle: "italic",
   },
   deliveryNote: {
     color: colors.secondaryLabel,

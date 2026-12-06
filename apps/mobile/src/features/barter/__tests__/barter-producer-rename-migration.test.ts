@@ -132,9 +132,13 @@ describe("producer rename migration on the paths a user can reach", () => {
     const before = storage.get(STORAGE_KEY);
     writes = 0;
 
-    expect(() => store.acceptTradeMatch("missing")).toThrow(
-      "Match missing not found",
-    );
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: "missing",
+        producerId: PRODUCER_IDS.QUESO,
+        offeredLines: [{ packageId: legacyPackage.id, units: 1 }],
+      }),
+    ).toThrow("Match missing not found");
     expect(() => store.confirmDelivery("missing", PRODUCER_IDS.VERMUT)).toThrow(
       "Match missing not found",
     );
@@ -142,7 +146,6 @@ describe("producer rename migration on the paths a user can reach", () => {
       store.createTradeProposal({
         requesterId: PRODUCER_IDS.VERMUT,
         targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "nope", units: 1 }],
         targetLines: [{ packageId: "nope", units: 1 }],
       }),
     ).toThrow("Specified product packages not found in catalog");

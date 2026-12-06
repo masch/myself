@@ -99,7 +99,6 @@ const MATCH: TradeMatch = {
   targetLines: [{ packageId: "cat-5", units: 1 }],
   papSnapshotArs: 50000,
   totalPap: 1,
-  round: 0,
   status: "WAITING_DELIVERY",
   deliveryConfirmation: {
     confirmedByRequester: false,
@@ -155,7 +154,8 @@ describe("Barter store: granularity of the external state", () => {
       matches: [
         {
           ...MATCH,
-          offeredLines: [{ packageId: "pkg-dropped", units: 1 }],
+          offeredLines: [],
+          targetLines: [{ packageId: "pkg-dropped", units: 1 }],
           status: "PENDING",
         },
       ],
@@ -243,5 +243,52 @@ describe("Barter store: granularity of the external state", () => {
     const { store } = boot(raw);
 
     expect(store.getState().matches).toEqual([]);
+  });
+
+  it("drops a COUNTER_OFFERED match and strips the negotiation fields of a live one (S11)", () => {
+    // Bytes from a tab still running the previous bundle: `round` is on every
+    // match it writes and a countered one also carries the history.
+    const pendingFromPreviousBuild = {
+      ...MATCH,
+      id: "match-legacy-pending",
+      status: "PENDING",
+      offeredLines: [],
+      round: 0,
+      counterOfferHistory: {
+        previousOfferedPackageId: "cat-890",
+        previousTotalPap: 1,
+        counterOfferedAt: new Date().toISOString(),
+      },
+    };
+    const counteredFromPreviousBuild = {
+      ...MATCH,
+      id: "match-legacy-countered",
+      status: "COUNTER_OFFERED",
+      round: 3,
+    };
+    const raw = JSON.stringify({
+      packages: MARKED,
+      matches: [pendingFromPreviousBuild, counteredFromPreviousBuild],
+      papConfigArs: 50000,
+    });
+
+    const { store } = boot(raw);
+
+    // The status this build no longer has is dropped; the live proposal next to
+    // it survives instead of being discarded wholesale.
+    expect(store.getState().matches.map((match) => match.id)).toEqual([
+      "match-legacy-pending",
+    ]);
+
+    const survivor = store.getState().matches[0] as TradeMatch & {
+      round?: unknown;
+      counterOfferHistory?: unknown;
+    };
+    expect(survivor.status).toBe("PENDING");
+    // An empty offered side parses while PENDING (S1) and the removed fields
+    // are gone from the state the screens read.
+    expect(survivor.offeredLines).toEqual([]);
+    expect(survivor.round).toBeUndefined();
+    expect(survivor.counterOfferHistory).toBeUndefined();
   });
 });

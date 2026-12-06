@@ -119,8 +119,8 @@ describe("Barter Domain Models & Schemas", () => {
       id: "match-101",
       requesterId: "prod-1",
       targetProducerId: "prod-2",
-      offeredPackageId: "pkg-vermut",
-      targetPackageId: "pkg-gouda",
+      offeredLines: [],
+      targetLines: [{ packageId: "pkg-gouda", units: 1 }],
       papSnapshotArs: 50000,
       totalPap: 1.5,
       status: "PENDING" as const,
@@ -135,8 +135,8 @@ describe("Barter Domain Models & Schemas", () => {
     expect(match.success).toBe(false);
   });
 
-  it("validates a full TradeMatch entity with snapshot and timestamps", () => {
-    // The 1:1 trade survives the line-list model as one line per side, units 1.
+  it("validates a full accepted TradeMatch entity with snapshot and timestamps", () => {
+    // The 1:1 trade survives the single-round model as one line per side.
     const validMatch = {
       id: "match-101",
       requesterId: "prod-1",
@@ -145,8 +145,7 @@ describe("Barter Domain Models & Schemas", () => {
       targetLines: [{ packageId: "pkg-gouda", units: 1 }],
       papSnapshotArs: 50000,
       totalPap: 1,
-      round: 0,
-      status: "PENDING" as const,
+      status: "WAITING_DELIVERY" as const,
       deliveryConfirmation: {
         confirmedByRequester: false,
         confirmedByTarget: false,
@@ -164,15 +163,11 @@ describe("Barter Domain Models & Schemas", () => {
 describe("Barter FSM (Finite State Machine)", () => {
   it("allows valid forward lifecycle transitions", () => {
     expect(canTransition("PENDING", "ACCEPTED")).toBe(true);
-    expect(canTransition("PENDING", "COUNTER_OFFERED")).toBe(true);
     expect(canTransition("PENDING", "REJECTED")).toBe(true);
     expect(canTransition("PENDING", "EXPIRED")).toBe(true);
     expect(canTransition("PENDING", "CANCELLED_INSUFFICIENT_STOCK")).toBe(true);
-
-    expect(canTransition("COUNTER_OFFERED", "ACCEPTED")).toBe(true);
-    expect(canTransition("COUNTER_OFFERED", "REJECTED")).toBe(true);
-    // Issue #162 rule 8: the negotiation ping-pongs between the two parties.
-    expect(canTransition("COUNTER_OFFERED", "COUNTER_OFFERED")).toBe(true);
+    // Single-round rule: the requester withdraws instead of countering.
+    expect(canTransition("PENDING", "CANCELLED_BY_REQUESTER")).toBe(true);
 
     expect(canTransition("ACCEPTED", "WAITING_DELIVERY")).toBe(true);
     expect(canTransition("WAITING_DELIVERY", "COMPLETED")).toBe(true);
@@ -201,6 +196,7 @@ describe("Barter FSM (Finite State Machine)", () => {
       "EXPIRED",
       "CANCELLED_INSUFFICIENT_STOCK",
       "CANCELLED_BY_PRODUCER",
+      "CANCELLED_BY_REQUESTER",
     ];
 
     for (const status of terminalStates) {
@@ -214,7 +210,6 @@ describe("Barter FSM (Finite State Machine)", () => {
 
   it("identifies stock deduction trigger transitions", () => {
     expect(requiresStockDeduction("PENDING", "ACCEPTED")).toBe(true);
-    expect(requiresStockDeduction("COUNTER_OFFERED", "ACCEPTED")).toBe(true);
     expect(requiresStockDeduction("PENDING", "REJECTED")).toBe(false);
     expect(requiresStockDeduction("ACCEPTED", "WAITING_DELIVERY")).toBe(false);
   });

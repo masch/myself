@@ -29,7 +29,6 @@ import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
 import { packagingLabel } from "../product-card-copy";
 import {
   addCartLine,
-  cartBalanceError,
   cartTotal,
   removeCartLine,
   setCartLineUnits,
@@ -40,8 +39,10 @@ interface TradeProposalModalProps {
   visible: boolean;
   targetPackage: ProductPackage | null;
   targetProducerName?: string;
-  availableOwnPackages: ProductPackage[];
-  /** The target producer's in-stock inventory: the ask side is a cart too. */
+  /**
+   * The target producer's in-stock inventory: the ask side is a cart, and the
+   * tapped card is its first line.
+   */
   availableTargetPackages: ProductPackage[];
   /**
    * Stock minus what the open proposals already reserve (PR #163 review): the
@@ -49,13 +50,10 @@ interface TradeProposalModalProps {
    */
   availableUnits: (packageId: string) => number;
   /**
-   * The cart the modal sends: both sides are edited here, so the parent
-   * receives full line lists instead of one offered package id.
+   * A proposal names one side only (S1): what the requester wants. The offered
+   * cart does not exist until the target builds it when accepting.
    */
-  onConfirmProposal: (
-    offeredLines: TradeLine[],
-    targetLines: TradeLine[],
-  ) => void;
+  onConfirmProposal: (targetLines: TradeLine[]) => void;
   onClose: () => void;
 }
 
@@ -82,10 +80,9 @@ export interface PackageOfferOptionProps {
 }
 
 /**
- * One own package the producer can hand over, with what that package really is:
- * a catalog package says how much cheese or how many bottles 1 PAP means, so the
- * producer agrees to a quantity and not to a label. A package the catalog does
- * not print (the four POC packs) keeps the badge-only copy.
+ * One package of the target producer, with what that package really is: a
+ * catalog package says how much cheese or how many bottles 1 PAP means, so the
+ * requester asks for a quantity and not for a label.
  *
  * Exported because the enclosing `Modal` portals its children and renders
  * nothing on the server, so the copy is pinned by rendering this row.
@@ -151,31 +148,32 @@ export function TradeProposalModal({
   visible,
   targetPackage,
   targetProducerName,
-  availableOwnPackages,
   availableTargetPackages,
   availableUnits,
   onConfirmProposal,
   onClose,
 }: TradeProposalModalProps) {
-  // The two-sided cart (issue #162): the offered side starts empty and the
-  // target side starts with the tapped card at 1 unit. Both are edited here.
-  const [offeredDraft, setOfferedDraft] = useState<CartDraft>({ lines: [] });
-  // The ask side is a cart as well (issue #162): it starts with the tapped
-  // card at 1 unit and the operator may add more of that producer's products.
+  // One side only (S1): the requester picks what it wants from the target's
+  // catalog. The cart starts with the tapped card at 1 unit and more products
+  // of that same producer may join it.
   const [targetDraft, setTargetDraft] = useState<CartDraft>({
     lines: targetPackage ? [{ packageId: targetPackage.id, units: 1 }] : [],
   });
-  const [ownQuery, setOwnQuery] = useState("");
   const [targetQuery, setTargetQuery] = useState("");
 
   if (!targetPackage) return null;
 
-  const balanceError = cartBalanceError(offeredDraft, targetDraft);
-  const canSubmit = balanceError === null;
+  const requestedTotal = cartTotal(targetDraft);
+  const emptyError =
+    targetDraft.lines.length === 0
+      ? "Elegí al menos un producto para pedir"
+      : null;
+  const canSubmit = emptyError === null;
 
-  // A printed producer carries up to 77 packages, so the offer list is searched
-  // instead of scrolled.
-  const visibleOffers = filterPackagesByTitle(availableOwnPackages, ownQuery);
+  const visibleTargets = filterPackagesByTitle(
+    availableTargetPackages,
+    targetQuery,
+  );
 
   return (
     <Modal
@@ -195,7 +193,7 @@ export function TradeProposalModal({
             </ThemedText>
           </View>
 
-          {/* One scroll body (issue #162): the carts, the inventory search and
+          {/* One scroll body (issue #162): the cart, the inventory search and
               the list share the sheet's only scroll container, so nothing can
               escape its bounds and overlay its neighbours. */}
           <ScrollView
@@ -232,21 +230,6 @@ export function TradeProposalModal({
             </Card>
 
             <CartLines
-              label="OFRECÉS"
-              draft={offeredDraft}
-              packages={availableOwnPackages}
-              stockOf={availableUnits}
-              onSetUnits={(packageId, units, stock) =>
-                setOfferedDraft((current) =>
-                  setCartLineUnits(current, packageId, units, stock),
-                )
-              }
-              onRemove={(packageId) =>
-                setOfferedDraft((current) => removeCartLine(current, packageId))
-              }
-            />
-
-            <CartLines
               label="PEDÍS"
               draft={targetDraft}
               packages={[targetPackage!, ...availableTargetPackages]}
@@ -261,9 +244,8 @@ export function TradeProposalModal({
               }
             />
 
-            {/* The target producer's inventory: the ask side is a cart too —
-                the tapped card is the first line, more products of the same
-                producer may join it. */}
+            {/* The target producer's inventory: the tapped card is the cart's
+                first line and more products of the same producer may join it. */}
             <ThemedText variant="headline" style={styles.sectionTitle}>
               Pedís a {targetProducerName} (1 PAP por paquete):
             </ThemedText>
@@ -282,102 +264,47 @@ export function TradeProposalModal({
             ) : null}
 
             <View style={styles.packageList} testID="target-package-list">
-              {filterPackagesByTitle(availableTargetPackages, targetQuery).map(
-                (targetPkg) => {
-                  const line = targetDraft.lines.find(
-                    (l) => l.packageId === targetPkg.id,
-                  );
-                  return (
-                    <PackageOfferOption
-                      key={targetPkg.id}
-                      ownPackage={targetPkg}
-                      isSelected={!!line}
-                      onSelect={(packageId) => {
-                        setTargetDraft((current) =>
-                          line
-                            ? removeCartLine(current, packageId)
-                            : addCartLine(current, targetPkg),
-                        );
-                      }}
-                    />
-                  );
-                },
-              )}
-            </View>
-
-            {/* Own packages selection */}
-            <ThemedText variant="headline" style={styles.sectionTitle}>
-              Elegí qué entregás a cambio (1 PAP por paquete):
-            </ThemedText>
-
-            {availableOwnPackages.length > 0 ? (
-              <ThemedTextInput
-                value={ownQuery}
-                onChangeText={(value) => setOwnQuery(value)}
-                placeholder="Buscar en tu inventario"
-                accessibilityLabel="Buscar en tu inventario"
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                testID="own-package-search"
-              />
-            ) : null}
-
-            <View style={styles.packageList} testID="own-package-list">
-              {availableOwnPackages.length === 0 ? (
-                <ThemedText variant="body" style={styles.emptyText}>
-                  No tenés productos cargados en tu inventario para ofrecer.
-                </ThemedText>
-              ) : visibleOffers.length === 0 ? (
-                <ThemedText variant="body" style={styles.emptyText}>
-                  Ningún producto tuyo coincide con “{ownQuery.trim()}”. Probá
-                  con otra palabra o limpiá la búsqueda.
-                </ThemedText>
-              ) : (
-                visibleOffers.map((ownPkg) => {
-                  const line = offeredDraft.lines.find(
-                    (l) => l.packageId === ownPkg.id,
-                  );
-                  return (
-                    <PackageOfferOption
-                      key={ownPkg.id}
-                      ownPackage={ownPkg}
-                      isSelected={!!line}
-                      onSelect={(packageId) => {
-                        setOfferedDraft((current) =>
-                          line
-                            ? removeCartLine(current, packageId)
-                            : addCartLine(current, ownPkg),
-                        );
-                      }}
-                    />
-                  );
-                })
-              )}
+              {visibleTargets.map((targetPkg) => {
+                const line = targetDraft.lines.find(
+                  (l) => l.packageId === targetPkg.id,
+                );
+                return (
+                  <PackageOfferOption
+                    key={targetPkg.id}
+                    ownPackage={targetPkg}
+                    isSelected={!!line}
+                    onSelect={(packageId) => {
+                      setTargetDraft((current) =>
+                        line
+                          ? removeCartLine(current, packageId)
+                          : addCartLine(current, targetPkg),
+                      );
+                    }}
+                  />
+                );
+              })}
             </View>
           </ScrollView>
 
-          {/* Balance banner, pinned above the buttons (issue #162): the live
-              totals and, when they diverge, why — always on screen while the
-              carts change, so the user reads the gap without scrolling. The
-              reason is the same one the store enforces, so the button's
-              disable state and its explanation can never disagree. */}
+          {/* What the proposal asks for, pinned above the buttons: the live
+              total and, when the cart is empty, why it cannot be sent — always
+              on screen while the cart changes. */}
           <View
             style={[
               styles.balanceBanner,
-              balanceError ? styles.balanceBannerError : null,
+              emptyError ? styles.balanceBannerError : null,
             ]}
           >
             <ThemedText
               variant="caption1"
               style={[
                 styles.balanceText,
-                balanceError ? styles.balanceTextError : null,
+                emptyError ? styles.balanceTextError : null,
               ]}
             >
-              {balanceError
-                ? `⚖️ Ofrecés ${cartTotal(offeredDraft)} PAP ↔ Pedís ${cartTotal(targetDraft)} PAP — ${balanceError}`
-                : `⚖️ Trueque justo: ${cartTotal(offeredDraft)} PAP ↔ ${cartTotal(targetDraft)} PAP. El stock se reserva mientras la propuesta está abierta.`}
+              {emptyError
+                ? `⚖️ ${emptyError}.`
+                : `⚖️ Pedís ${requestedTotal} PAP. El stock de ${targetProducerName ?? "la otra parte"} se reserva mientras responde.`}
             </ThemedText>
           </View>
 
@@ -396,11 +323,9 @@ export function TradeProposalModal({
               accessibilityLabel={
                 canSubmit
                   ? "Enviar Match"
-                  : `Enviar Match no disponible: ${balanceError}`
+                  : `Enviar Match no disponible: ${emptyError}`
               }
-              onPress={() =>
-                onConfirmProposal(offeredDraft.lines, targetDraft.lines)
-              }
+              onPress={() => onConfirmProposal(targetDraft.lines)}
               style={styles.submitBtn}
             />
           </View>
@@ -643,11 +568,6 @@ const styles = StyleSheet.create({
   textDisabled: {
     color: colors.secondaryLabel,
   },
-  emptyText: {
-    color: colors.secondaryLabel,
-    paddingVertical: spacing.md,
-    textAlign: "center",
-  },
   balanceBanner: {
     backgroundColor: colors.systemGreen12,
     borderRadius: radius.md,
@@ -669,8 +589,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
   },
-  // Cart blocks (issue #162): the running totals per side, with one stepper
-  // row per chosen line.
+  // Cart block (issue #162): the running total, with one stepper row per
+  // chosen line.
   cartBlock: {
     marginBottom: spacing.md,
   },

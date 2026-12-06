@@ -8,8 +8,9 @@ import { test, expect } from "./fixtures";
  * Switching identity is how an operator picks up a pending proposal, so the
  * producer list has to say who is waiting instead of making them open the inbox
  * and remember. The badge is derived from the same rule the inbox uses for its
- * buttons (`getMatchActionAvailability`), which is what this pins: the target of
- * a pending proposal is flagged, its requester is not.
+ * buttons (`getMatchActionAvailability`), which is what this pins: with no
+ * counter-offer loop left, the target of a pending proposal owes the only
+ * answer there is, and its requester does not.
  */
 test("the selector flags the producer that owes an answer", async ({
   page,
@@ -22,18 +23,18 @@ test("the selector flags the producer that owes an answer", async ({
     { timeout: 30000 },
   );
 
-  // Vermut Sabado proposes an exact 1 PAP trade for Naturaleza Viva's cheese.
+  // Vermut Sabado asks Naturaleza Viva for one PAP of its cheese. A proposal
+  // names only the wanted side, so the tapped card is the whole cart.
   await page
     .getByRole("button", {
       name: "Pedir match por Aceite de coco virgen excelente calidad",
       exact: true,
     })
     .click();
-  // The cart starts empty on both sides (issue #162): choose a package on the
-  // offer side — the first radios belong to the "Pedís a <producer>" section —
-  // and the tapped card balances it 1 ↔ 1.
-  await page.getByTestId("own-package-list").getByRole("radio").first().click();
+  await expect(page.getByTestId("target-package-list")).toBeVisible();
   await page.getByRole("button", { name: "Enviar Match" }).click();
+  // The sheet closes once the proposal is sent.
+  await expect(page.getByTestId("target-package-list")).toHaveCount(0);
 
   await page.getByTestId("producer-switch-row").getByRole("button").click();
 
