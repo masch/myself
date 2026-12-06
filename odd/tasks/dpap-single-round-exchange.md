@@ -182,6 +182,10 @@ CANCELLED_BY_REQUESTER` nuevo, libera el stock de B sin esperar el TTL (S7).
   reintentar el mismo candidato, así que el veredicto queda registrado
   sobre esta versión exacta.
 
+- **Delivery shape**: la rama acumula 6 commits y ~4.062 líneas autoradas, muy
+  por encima del slice de ~400. El corte en PRs encadenados no es posible por la
+  atomicidad ya registrada en L15, así que se publica como un PR único contra
+  `main` que cierra el issue #181, con el tamaño de review declarado.
 - **Completion & Delivery**: rama `feat/dpap-single-round-exchange`, commit
   `4309ed2` — un único commit de unidad de trabajo (25 archivos, +1255/−1568 líneas: el cambio borra
   más de lo que agrega). Verificado: `bun turbo run lint typecheck test` 9/9
