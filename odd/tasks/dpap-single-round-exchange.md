@@ -176,6 +176,11 @@ CANCELLED_BY_REQUESTER` nuevo, libera el stock de B sin esperar el TTL (S7).
   compilación: no existe un corte en commits que deje el árbol verde salvo
   reintroducir el ping-pong como código muerto que el commit siguiente borra.
   Decisión del usuario: un solo commit, review nativo no ejecutado.
+  Reintentado después sobre el commit `4309ed2` (candidato
+  `sha256:5dddfec3…`): mismo stop en preflight, mismo código de error,
+  `next_action: stop` y sin linaje creado — el proveedor no permite
+  reintentar el mismo candidato, así que el veredicto queda registrado
+  sobre esta versión exacta.
 
 - **Completion & Delivery**: rama `feat/dpap-single-round-exchange`, commit
   `4309ed2` — un único commit de unidad de trabajo (25 archivos, +1255/−1568 líneas: el cambio borra
