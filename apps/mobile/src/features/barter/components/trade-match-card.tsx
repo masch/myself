@@ -10,7 +10,6 @@ import type {
   TradeMatchStatus,
 } from "@myself/shared";
 import { getMatchActionAvailability, type TradeRole } from "../inbox-utils";
-import { describeCartSide } from "../cart-draft";
 
 const STATUS_DISPLAY: Record<
   TradeMatchStatus,
@@ -57,9 +56,10 @@ export function TradeMatchCard({
   onWithdraw,
   onOpenTrade,
 }: TradeMatchCardProps) {
-  // Every cart is described through the shared formatter, so the card, the
-  // delivery screen and the inbox read the same carts the same way.
-  const describe = (lines: TradeLine[]) => describeCartSide(lines, packages);
+  // One row per package: a multi-package cart read as one wrapped sentence hid
+  // where one product ended and the next began.
+  const titleOf = (line: TradeLine) =>
+    packages.find((pkg) => pkg.id === line.packageId)?.title ?? line.packageId;
   const actions = getMatchActionAvailability(match.status, role);
   const statusDisplay = STATUS_DISPLAY[match.status];
   const hasActions =
@@ -82,17 +82,21 @@ export function TradeMatchCard({
 
   return (
     <Card variant="subdued" style={styles.card}>
-      {/* Header: counterpart + status */}
+      {/* Header: counterpart, the trade's total and its status. The PAP total
+          is the headline number of the row, not a footnote under the carts. */}
       <View style={styles.headerRow}>
         <ThemedText variant="headline" style={styles.counterpart}>
           {role === "target" ? "De: " : "Para: "}
           {otherProducer?.name ?? "Productor desconocido"}
         </ThemedText>
-        <Badge
-          label={statusDisplay.label}
-          variant={statusDisplay.variant}
-          size="sm"
-        />
+        <View style={styles.headerBadges}>
+          <Badge label={`${match.totalPap} PAP`} variant="outline" size="sm" />
+          <Badge
+            label={statusDisplay.label}
+            variant={statusDisplay.variant}
+            size="sm"
+          />
+        </View>
       </View>
 
       {/* Exchange summary */}
@@ -102,9 +106,7 @@ export function TradeMatchCard({
             <ThemedText variant="caption1" style={styles.exchangeLabel}>
               {role === "target" ? "TE OFRECEN" : "OFRECÉS"}
             </ThemedText>
-            <ThemedText variant="callout" style={styles.exchangeTitle}>
-              {describe(match.offeredLines)}
-            </ThemedText>
+            <CartLineList lines={match.offeredLines} titleOf={titleOf} />
           </View>
         ) : null}
         {hasOfferedSide ? (
@@ -116,24 +118,15 @@ export function TradeMatchCard({
           <ThemedText variant="caption1" style={styles.exchangeLabel}>
             {role === "target" ? "PIDEN DE VOS" : "PEDÍS"}
           </ThemedText>
-          <ThemedText variant="callout" style={styles.exchangeTitle}>
-            {describe(match.targetLines)}
-          </ThemedText>
+          <CartLineList lines={match.targetLines} titleOf={titleOf} />
         </View>
       </View>
 
-      <View style={styles.badgeRow}>
-        <Badge
-          label={`${match.totalPap} PAP ($${match.papSnapshotArs.toLocaleString("es-AR")})`}
-          variant="outline"
-          size="sm"
-        />
-        {expiresLabel ? (
-          <ThemedText variant="caption1" style={styles.expiry}>
-            {expiresLabel}
-          </ThemedText>
-        ) : null}
-      </View>
+      {expiresLabel ? (
+        <ThemedText variant="caption1" style={styles.expiry}>
+          {expiresLabel}
+        </ThemedText>
+      ) : null}
 
       {/* Delivery state (handshake detail lives in the trade screen) */}
       {match.status === "WAITING_DELIVERY" ? (
@@ -206,6 +199,35 @@ export function TradeMatchCard({
   );
 }
 
+/**
+ * One cart as a list of rows.
+ *
+ * The card shows both sides of an accepted trade side by side, so a cart
+ * rendered as a single wrapped sentence became unreadable the moment it held
+ * more than one package.
+ */
+function CartLineList({
+  lines,
+  titleOf,
+}: {
+  lines: TradeLine[];
+  titleOf: (line: TradeLine) => string;
+}) {
+  return (
+    <View style={styles.exchangeLines}>
+      {lines.map((line) => (
+        <ThemedText
+          key={line.packageId}
+          variant="callout"
+          style={styles.exchangeLine}
+        >
+          {titleOf(line)} ×{line.units}
+        </ThemedText>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.secondarySystemBackground,
@@ -236,17 +258,20 @@ const styles = StyleSheet.create({
     color: colors.secondaryLabel,
     fontWeight: fontWeights.bold,
   },
-  exchangeTitle: {
-    color: colors.label,
+  exchangeLines: {
     marginTop: spacing.xxs,
+    gap: spacing.xxs,
+  },
+  exchangeLine: {
+    color: colors.label,
   },
   exchangeArrow: {
     color: colors.secondaryLabel,
   },
-  badgeRow: {
+  headerBadges: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   expiry: {
     color: colors.secondaryLabel,

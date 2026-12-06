@@ -15,7 +15,6 @@ import { packagingLabel } from "../product-card-copy";
 import {
   addCartLine,
   cartTotal,
-  describeCartSide,
   offerBalanceError,
   removeCartLine,
   setCartLineUnits,
@@ -107,14 +106,33 @@ export function OfferBuilderModal({
             </ThemedText>
           </View>
 
-          {/* What the requester asked for: the side that never changes. */}
+          {/* What the requester asked for: the side that never changes. One
+              row per package, like the offer list below, so a multi-package
+              request reads as a list instead of a wrapped sentence. */}
           <Card variant="subdued" style={styles.requestCard}>
             <ThemedText variant="caption1" style={styles.cardHeader}>
               TE PIDEN:
             </ThemedText>
-            <ThemedText variant="headline" style={styles.requestTitle}>
-              {describeCartSide(match.targetLines, allPackages)}
-            </ThemedText>
+            {match.targetLines.map((line) => {
+              const pkg = allPackages.find((p) => p.id === line.packageId);
+              return (
+                <View
+                  key={line.packageId}
+                  style={styles.requestRow}
+                  testID={`requested-${line.packageId}`}
+                >
+                  <View style={styles.requestRowText}>
+                    <ThemedText variant="headline" style={styles.requestTitle}>
+                      {pkg?.title ?? line.packageId}
+                    </ThemedText>
+                    {pkg ? <CatalogDisclosure pkg={pkg} /> : null}
+                  </View>
+                  <ThemedText variant="body" style={styles.requestUnits}>
+                    ×{line.units}
+                  </ThemedText>
+                </View>
+              );
+            })}
             <View style={styles.requestMeta}>
               <Badge
                 label={`${match.totalPap} PAP ($${match.papSnapshotArs.toLocaleString("es-AR")})`}
@@ -306,6 +324,19 @@ const styles = StyleSheet.create({
   requestTitle: {
     color: colors.label,
     marginTop: spacing.xxs,
+  },
+  requestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  requestRowText: {
+    flex: 1,
+  },
+  requestUnits: {
+    color: colors.secondaryLabel,
+    fontWeight: fontWeights.semibold,
   },
   requestMeta: {
     flexDirection: "row",
