@@ -1,4 +1,3 @@
-import { MAX_COUNTER_ROUNDS } from "@myself/shared";
 import type {
   ProductPackage,
   TradeMatch,
@@ -6,9 +5,9 @@ import type {
 } from "@myself/shared";
 
 /**
- * Pure decision helpers for the Barter Inbox UI: whose turn it is, which
- * actions each party can take per FSM status, and which packages are valid
- * counter-offer candidates. Kept side-effect free so they stay unit-testable.
+ * Pure decision helpers for the Barter Inbox UI: which actions each party can
+ * take per FSM status, and which packages of the requester the target can build
+ * its offer from. Kept side-effect free so they stay unit-testable.
  */
 
 export type TradeRole = "requester" | "target";
@@ -29,98 +28,83 @@ export function getTradeRole(
 export interface MatchActionAvailability {
   canAccept: boolean;
   canReject: boolean;
-  canCounterOffer: boolean;
+  /** The requester may retract its own unanswered proposal. */
+  canWithdraw: boolean;
   /** When set, the other party must respond before the active producer can act. */
   awaitingResponseFrom: TradeRole | null;
 }
 
 /**
  * Proposal actions available to a party given the FSM status.
- * Single-round counter-offer rule: once COUNTER_OFFERED, the requester may
- * only accept or reject — never counter the counter.
+ *
+ * Single-round rule: a live proposal is answered once. The target builds the
+ * offered cart and accepts, or rejects; the requester can only wait or
+ * withdraw. Nobody counters, so there is no turn to track.
  */
 export function getMatchActionAvailability(
   status: TradeMatchStatus,
   role: TradeRole,
-  /** Rule 9: at the round limit the receiver may only accept or reject. */
-  canCounter?: boolean,
-  /**
-   * The round the caller read from the match. Rule 8's ping-pong means the
-   * round decides whose turn it is: an even round (0, 2, …) was proposed by
-   * the requester, so the target answers; an odd round was proposed by the
-   * target, so the requester answers. Passing no round keeps the legacy
-   * single-counter behaviour (the requester always answers a counter).
-   */
-  round?: number,
 ): MatchActionAvailability {
   if (status === "PENDING") {
     return role === "target"
       ? {
           canAccept: true,
           canReject: true,
-          canCounterOffer: true,
+          canWithdraw: false,
           awaitingResponseFrom: null,
         }
       : {
           canAccept: false,
           canReject: false,
-          canCounterOffer: false,
+          canWithdraw: true,
           awaitingResponseFrom: "target",
         };
-  }
-
-  if (status === "COUNTER_OFFERED") {
-    // Even round: the requester proposed, the target answers. Odd round: the
-    // target countered, the requester answers (or, from round 2 on, whoever
-    // did NOT make the latest counter).
-    const answersIsRequester = round === undefined ? true : round % 2 === 1;
-    const answering = answersIsRequester ? "requester" : "target";
-    const waiting = answering === "requester" ? "target" : "requester";
-
-    if (role === answering) {
-      return {
-        canAccept: true,
-        canReject: true,
-        canCounterOffer: canCounter ?? true,
-        awaitingResponseFrom: null,
-      };
-    }
-    return {
-      canAccept: false,
-      canReject: false,
-      canCounterOffer: false,
-      awaitingResponseFrom: answering,
-    };
   }
 
   return {
     canAccept: false,
     canReject: false,
-    canCounterOffer: false,
+    canWithdraw: false,
     awaitingResponseFrom: null,
   };
 }
 
 /**
- * Packages the target may propose as a counter-offer: alternatives from the
- * requester's own catalog, excluding the currently offered package, any package
- * without stock, and any package whose PAP value would unbalance the 1:1 trade.
+ * Packages the target may build its accepted offer from: the requester's own
+ * catalog, stocked, and priced at exactly 1 PAP. Never the target's own
+ * packages and never a third producer's (S3).
  */
-export function getCounterOfferCandidates(
+export function getOfferCandidates(
   allPackages: ProductPackage[],
-  match: Pick<TradeMatch, "requesterId" | "offeredLines" | "totalPap">,
+  match: Pick<TradeMatch, "requesterId">,
 ): ProductPackage[] {
-  // Every package is priced at exactly 1 PAP (issue #162), so a candidate is
-  // any stocked package of the requester's that trades at 1 PAP — never a
-  // comparison against the trade's total, which is units, not package value.
-  // The currently offered package stays eligible: a quantity-only counter
-  // must remain possible when it is the requester's only package.
+  // Every package is priced at exactly 1 PAP, so a candidate is any stocked
+  // package of the requester's that trades at 1 PAP — never a comparison
+  // against the trade's total, which is units, not package value.
   return allPackages.filter(
     (pkg) =>
       pkg.producerId === match.requesterId &&
       pkg.stockUnits > 0 &&
       pkg.papValue === 1,
   );
+}
+
+/**
+ * The line under the inbox entry: what the count means, in words, and nothing
+ * when there is nothing waiting. A count alone ("(1)") makes the reader guess
+ * whether it is a queue to answer or a receipt.
+ */
+export function inboxEntrySubtitle(awaitingCount: number): string | null {
+  if (awaitingCount < 1) return null;
+  return awaitingCount === 1
+    ? "1 trueque espera tu respuesta"
+    : `${awaitingCount} trueques esperan tu respuesta`;
+}
+
+/** The row's accessible name: where it lands, then why it wants attention. */
+export function inboxEntryLabel(awaitingCount: number): string {
+  const subtitle = inboxEntrySubtitle(awaitingCount);
+  return subtitle ? `Bandeja de Trueques. ${subtitle}` : "Bandeja de Trueques";
 }
 
 /**
@@ -131,26 +115,16 @@ export function getCounterOfferCandidates(
  * turn it is: a party owes an answer exactly when the FSM offers it an action.
  */
 export function isAwaitingReply(
-  match: Pick<
-    TradeMatch,
-    "requesterId" | "targetProducerId" | "status" | "round"
-  >,
+  match: Pick<TradeMatch, "requesterId" | "targetProducerId" | "status">,
   producerId: string,
 ): boolean {
   const role = getTradeRole(match, producerId);
   if (!role) return false;
 
-  const availability = getMatchActionAvailability(
-    match.status,
-    role,
-    match.round < MAX_COUNTER_ROUNDS,
-    match.round,
-  );
-  return (
-    availability.canAccept ||
-    availability.canReject ||
-    availability.canCounterOffer
-  );
+  const availability = getMatchActionAvailability(match.status, role);
+  // Withdrawing is not answering: only the party that owes a decision on the
+  // other's request counts as awaiting a reply.
+  return availability.canAccept || availability.canReject;
 }
 
 /**
@@ -203,11 +177,7 @@ function hasConfirmedOwnDelivery(
 export function summarizeProducerTrades(
   matches: Pick<
     TradeMatch,
-    | "requesterId"
-    | "targetProducerId"
-    | "status"
-    | "deliveryConfirmation"
-    | "round"
+    "requesterId" | "targetProducerId" | "status" | "deliveryConfirmation"
   >[],
 ): Record<string, ProducerTradeSummary> {
   const summaries: Record<string, ProducerTradeSummary> = {};

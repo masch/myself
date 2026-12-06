@@ -4,22 +4,18 @@ import { test, expect } from "./fixtures";
 /**
  * Reopening the proposal modal after switching producer.
  *
- * The modal stays mounted for the whole screen, so the package it preselects
- * comes from a `useState` initializer that only runs on the first render. Once
- * the active producer changes, that stale id matches nothing in the new
- * producer's catalog: nothing is preselected and "Enviar Match" stays disabled
- * until the operator picks a package again. The call site keys the modal on the
- * producer and the target it is showing, so the selection resets with them.
+ * The modal stays mounted for the whole screen, so the cart it starts with comes
+ * from a `useState` initializer that only runs on the first render. Once the
+ * active producer changes, that stale draft belongs to a trade nobody is
+ * proposing any more. The call site keys the modal on the producer and the target
+ * it is showing, so the selection resets with them.
  *
- * The modal's offers are ARIA radios, and the checked state is asserted two
- * ways: through `aria-checked`, which react-native-web 0.21 exposes only when
- * the component passes the `aria-checked` prop (`accessibilityState` alone is
- * dropped, so assistive tech reported no selection), and through the
- * consequence the bug report names: `canSubmit` enables "Enviar Match" exactly
- * when the preselected id matches one of the listed packages.
+ * A proposal names one side only: the cart is the packages the requester asks
+ * for, the tapped card is its first line, and the modal lists the target's
+ * catalog. Every assertion scopes to that one section, never to the whole sheet.
  */
 test.describe("E2E barter proposal modal reset on producer switch", () => {
-  test("preselects one package again after switching producer in-app", async ({
+  test("resets the requested cart when the modal is closed and reopened", async ({
     page,
   }) => {
     test.setTimeout(120000);
@@ -30,41 +26,58 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
       { timeout: 30000 },
     );
 
-    // The modal carries two radio sections (issue #162): the ask side lists
-    // the target producer's inventory and the offer side the operator's own.
-    // Every assertion scopes to one section, never to the whole sheet.
-    const ownRadios = page.getByTestId("own-package-list").getByRole("radio");
-    const ownChecked = page
-      .getByTestId("own-package-list")
+    const targetRadios = page
+      .getByTestId("target-package-list")
+      .getByRole("radio");
+    const selectedRadios = page
+      .getByTestId("target-package-list")
       .getByRole("radio", { checked: true });
+    const radioNamed = (name: string) =>
+      page
+        .getByTestId("target-package-list")
+        .getByRole("radio", { name: `Seleccionar ${name}` });
     const submitProposal = page.getByRole("button", { name: "Enviar Match" });
 
-    // First open, as Naturaleza Viva, for the one package Vermut Sabado prints:
-    // the offers are this producer's own inventory, with one preselected. The
-    // modal searches that inventory, because a printed producer ships up to 77
-    // packages.
-    // The vermut is the 890th printed package, so the virtualized gondola only
-    // renders it once the search narrows the list.
+    // The modal searches the target's inventory, because a printed producer
+    // ships up to 77 packages. The vermut is the 890th printed package, so the
+    // virtualized gondola only renders it once the search narrows the list.
     await page.getByTestId("gondola-search-input").fill("vermut rosso");
     await page
       .getByRole("button", {
-        name: "Pedir match por Vermut Rosso (muy bueno)",
+        name: "Proponer intercambio por Vermut Rosso (muy bueno)",
         exact: true,
       })
       .click();
-    // The cart starts empty on both sides (issue #162): nothing is preselected
-    // and the submit waits for a chosen package.
-    await expect(ownChecked).toHaveCount(0);
-    await expect(submitProposal).toBeDisabled();
-    await page.getByTestId("own-package-search").fill("aceite de coco");
-    await expect(ownRadios).toHaveCount(1);
-    await ownRadios.first().click();
-    await expect(ownChecked).toHaveCount(1);
+
+    // The tapped card is the cart's only line: the proposal asks for one unit of
+    // it and nothing else.
+    await expect(selectedRadios).toHaveCount(1);
+    expect(await selectedRadios.getAttribute("aria-label")).toBe(
+      "Seleccionar Vermut Rosso (muy bueno)",
+    );
     await expect(submitProposal).toBeEnabled();
-    // The ask side keeps the tapped card: 1 PAP each, balanced.
+
+    // The cart *is* the selection: unchecking the card empties it and the submit
+    // waits for at least one package again.
+    await radioNamed("Vermut Rosso (muy bueno)").click();
+    await expect(selectedRadios).toHaveCount(0);
+    await expect(submitProposal).toBeDisabled();
+    await radioNamed("Vermut Rosso (muy bueno)").click();
+    await expect(selectedRadios).toHaveCount(1);
+
+    // A second product of the same producer joins the cart as its own line, so
+    // the reset below has something to discard.
+    await page.getByTestId("target-package-search").fill("vermut blanco");
+    await expect(targetRadios).toHaveCount(1);
+    await targetRadios.first().click();
+    // Clearing the search puts the whole inventory back on the list, so both
+    // cart lines are checked at once: a filtered-out row is unrendered, not
+    // unchecked.
+    await page.getByTestId("target-package-search").fill("");
+    await expect(selectedRadios).toHaveCount(2);
 
     await page.getByRole("button", { name: "Cancelar" }).click();
-    await expect(ownRadios).toHaveCount(0);
+    await expect(targetRadios).toHaveCount(0);
 
     // The operator becomes Vermut Sabado from the header switcher, without
     // reloading: a reload rebuilds the screen and hides the stale selection.
@@ -76,42 +89,35 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
       "Vermut Sabado",
     );
 
-    // Second open, now for a package of the other producer: the offers are the
-    // new producer's inventory, not the previous one's. The cheese is Naturaleza
-    // Viva's, and the oil the trade asks for is not on offer any more.
-    await page.getByTestId("gondola-search-input").fill("queso de cabra");
+    // Second open, now for a package of another producer: the oil is Naturaleza
+    // Viva's, and the modal lists that producer's inventory, not the one it
+    // listed before the switch.
+    await page.getByTestId("gondola-search-input").fill("aceite de coco");
     await page
       .getByRole("button", {
-        name: "Pedir match por Queso de cabra horma 500 gr aprox",
+        name: "Proponer intercambio por Aceite de coco virgen excelente calidad",
         exact: true,
       })
       .click();
-    // The modal remounts keyed on the producer+target pair: the cart resets
-    // and the search field is empty again.
-    await expect(ownChecked).toHaveCount(0);
-    await expect(page.getByTestId("own-package-search")).toBeVisible();
-    // The previous producer's inventory (Naturaleza Viva's oil) is not on
-    // offer any more...
-    await page.getByTestId("own-package-search").fill("aceite de coco");
-    await expect(ownRadios).toHaveCount(0);
-    // ...and the new producer's own printed product is, by its unique seed
-    // title — "vermut rosso" alone matches the three direct packages too, and
-    // the printed row's title carries no size since the sizeless-title change.
-    await page
-      .getByTestId("own-package-search")
-      .fill("vermut rosso (muy bueno)");
-    await expect(ownRadios).toHaveCount(1);
-    await ownRadios.first().click();
-    await expect(ownChecked).toHaveCount(1);
+
+    // The modal remounts keyed on the producer+target pair: the cart is the new
+    // tapped card alone — the line added before the switch is gone — and the
+    // search field starts empty again.
+    await expect(selectedRadios).toHaveCount(1);
+    expect(await selectedRadios.getAttribute("aria-label")).toBe(
+      "Seleccionar Aceite de coco virgen excelente calidad",
+    );
+    await expect(page.getByTestId("target-package-search")).toHaveValue("");
     await expect(submitProposal).toBeEnabled();
-    await expect(ownRadios.filter({ hasText: "Vermut Rosso" })).toBeVisible();
-    // ...and the new producer's own printed product is, by its unique seed
-    // title — "vermut rosso" alone matches the three direct packages too, and
-    // the printed row's title carries no size since the sizeless-title change.
+
+    // The list follows the target producer: the previous one's printed product is
+    // not offered any more...
     await page
-      .getByTestId("own-package-search")
+      .getByTestId("target-package-search")
       .fill("vermut rosso (muy bueno)");
-    await expect(ownRadios).toHaveCount(1);
-    await expect(ownRadios.filter({ hasText: "Vermut Rosso" })).toBeVisible();
+    await expect(targetRadios).toHaveCount(0);
+    // ...and the new target's own printed product is, by its unique seed title.
+    await page.getByTestId("target-package-search").fill("aceite de coco");
+    await expect(targetRadios).toHaveCount(1);
   });
 });

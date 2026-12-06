@@ -313,7 +313,7 @@ describe("ProductPackageCard leads with what one PAP buys", () => {
       expect(html).not.toContain("Coincide exacto");
       expect(html).toContain("ENTREGÁS");
       expect(html).toContain("1 PAP");
-      expect(html).toContain("Pedir Match");
+      expect(html).toContain("Proponer intercambio");
     }
   });
 });

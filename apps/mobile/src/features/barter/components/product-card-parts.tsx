@@ -182,12 +182,18 @@ export function PackageHandOver({
             ? "Propuesta Pendiente"
             : isOutOfStock
               ? "Sin Stock"
-              : "Pedir Match"
+              : "Proponer intercambio"
         }
         variant={hasPendingProposal ? "secondary" : "primary"}
         disabled={isOutOfStock || hasPendingProposal}
         onPress={() => onProposeTrade(packageItem)}
-        accessibilityLabel={`Pedir match por ${packageItem.title}`}
+        accessibilityLabel={
+          hasPendingProposal
+            ? `Propuesta pendiente por ${packageItem.title}`
+            : isOutOfStock
+              ? `${packageItem.title} sin stock`
+              : `Proponer intercambio por ${packageItem.title}`
+        }
       />
     </View>
   );

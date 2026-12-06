@@ -69,7 +69,7 @@ test("token-replaced styles render their pre-change values", async ({
 
   await page
     .getByRole("button", {
-      name: "Pedir match por Aceite de coco virgen excelente calidad",
+      name: "Proponer intercambio por Aceite de coco virgen excelente calidad",
       exact: true,
     })
     .click();

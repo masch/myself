@@ -12,10 +12,8 @@ import {
   useBarter,
   ProducerHeaderSwitcher,
   TradeMatchCard,
-  CounterOfferModal,
-  getCounterOfferCandidates,
-  primaryOfferedPackageId,
-  primaryTargetPackageId,
+  OfferBuilderModal,
+  getOfferCandidates,
 } from "@/features/barter";
 import type { TradeLine, TradeMatch } from "@myself/shared";
 
@@ -33,14 +31,13 @@ export default function BarterInboxScreen() {
     setActiveProducer,
     acceptTradeMatch,
     rejectTradeMatch,
-    counterOfferTradeMatch,
+    withdrawTradeProposal,
     checkExpiredMatches,
     resetToSeed,
   } = useBarter();
 
-  const [counterOfferMatch, setCounterOfferMatch] = useState<TradeMatch | null>(
-    null,
-  );
+  // The proposal being answered: the target builds the offered cart here.
+  const [offerMatch, setOfferMatch] = useState<TradeMatch | null>(null);
 
   // Evaluate TTL on mount so stale proposals surface as EXPIRED.
   useEffect(() => {
@@ -48,12 +45,25 @@ export default function BarterInboxScreen() {
   }, [checkExpiredMatches]);
 
   const findProducer = (id: string) => producers.find((p) => p.id === id);
-  const findPackage = (id: string) => packages.find((p) => p.id === id);
 
-  const handleAccept = (matchId: string) => {
+  // Accepting is answering with a cart, so the button opens the builder
+  // instead of calling the store: nothing of the requester's is reserved while
+  // the proposal is pending (S5).
+  const handleAccept = (match: TradeMatch) => {
+    setOfferMatch(match);
+  };
+
+  const handleConfirmOffer = (offeredLines: TradeLine[]) => {
+    if (!offerMatch || !activeProducer) return;
+
     try {
-      acceptTradeMatch(matchId);
-      toast.success("¡Trueque aceptado! El stock quedó reservado.");
+      acceptTradeMatch({
+        matchId: offerMatch.id,
+        producerId: activeProducer.id,
+        offeredLines,
+      });
+      toast.success("Trueque aceptado. El stock quedó reservado.");
+      setOfferMatch(null);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "No se pudo aceptar el trueque",
@@ -74,31 +84,16 @@ export default function BarterInboxScreen() {
     }
   };
 
-  const handleConfirmCounterOffer = (
-    counterOfferedPackageId: string,
-    counterUnits: number,
-    targetLines: TradeLine[],
-  ) => {
-    if (!counterOfferMatch || !activeProducer) return;
+  // Withdrawal releases the target's reserved stock now instead of at the TTL.
+  const handleWithdraw = (matchId: string) => {
+    if (!activeProducer) return;
 
     try {
-      // When the counter moves the total, the modal scales the target cart to
-      // match — both carts travel, or the store rejects the symmetry.
-      counterOfferTradeMatch({
-        matchId: counterOfferMatch.id,
-        producerId: activeProducer.id,
-        offeredLines: [
-          { packageId: counterOfferedPackageId, units: counterUnits },
-        ],
-        targetLines,
-      });
-      toast.success("Contraoferta enviada. Esperando respuesta.");
-      setCounterOfferMatch(null);
+      withdrawTradeProposal(matchId, activeProducer.id);
+      toast.success("Propuesta retirada. El stock volvió a estar disponible.");
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : "No se pudo enviar la contraoferta",
+        err instanceof Error ? err.message : "No se pudo retirar la propuesta",
       );
     }
   };
@@ -145,7 +140,7 @@ export default function BarterInboxScreen() {
               packages={packages}
               onAccept={handleAccept}
               onReject={handleReject}
-              onCounterOffer={setCounterOfferMatch}
+              onWithdraw={handleWithdraw}
               onOpenTrade={handleOpenTrade}
             />
           ))}
@@ -173,39 +168,28 @@ export default function BarterInboxScreen() {
               packages={packages}
               onAccept={handleAccept}
               onReject={handleReject}
-              onCounterOffer={setCounterOfferMatch}
+              onWithdraw={handleWithdraw}
               onOpenTrade={handleOpenTrade}
             />
           ))}
         </View>
       )}
 
-      {/* Counter-offer modal. Same one-time preselection as the proposal
-          modal, so it is keyed on the match it is showing and resets when a
-          different match opens it. */}
-      <CounterOfferModal
-        key={counterOfferMatch?.id ?? "none"}
-        visible={!!counterOfferMatch}
-        match={counterOfferMatch}
-        currentOfferedPackage={
-          counterOfferMatch
-            ? findPackage(primaryOfferedPackageId(counterOfferMatch))
-            : undefined
+      {/* Offer builder. The draft is local state initialized once, so the modal
+          is keyed on the match it is answering: another proposal remounts it and
+          the cart starts empty again. */}
+      <OfferBuilderModal
+        key={offerMatch?.id ?? "none"}
+        visible={!!offerMatch}
+        match={offerMatch}
+        requesterName={
+          offerMatch ? findProducer(offerMatch.requesterId)?.name : undefined
         }
-        targetPackage={
-          counterOfferMatch
-            ? findPackage(primaryTargetPackageId(counterOfferMatch))
-            : undefined
-        }
-        candidates={
-          counterOfferMatch
-            ? getCounterOfferCandidates(packages, counterOfferMatch)
-            : []
-        }
+        candidates={offerMatch ? getOfferCandidates(packages, offerMatch) : []}
         allPackages={packages}
         availableUnits={availableUnits}
-        onConfirm={handleConfirmCounterOffer}
-        onClose={() => setCounterOfferMatch(null)}
+        onConfirm={handleConfirmOffer}
+        onClose={() => setOfferMatch(null)}
       />
     </ScreenContainer.Scroll>
   );

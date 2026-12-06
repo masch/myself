@@ -2,14 +2,22 @@
 import { test, expect } from "./fixtures";
 
 /**
- * The offered side of the proposal modal is a cart (issue #162): each package
- * is an independently toggleable option, and choosing one does not uncheck the
- * others. Every checked radio is a cart line; unchecking removes the line.
+ * The requested side of the proposal modal is a cart: each of the target's
+ * packages is an independently toggleable option, and choosing one does not
+ * uncheck the others. Every checked radio is a cart line; unchecking removes the
+ * line.
+ *
+ * The checked state is asserted two ways: through `aria-checked="true"`, which
+ * react-native-web 0.21 exposes only when the component passes the `aria-checked`
+ * prop (`accessibilityState` alone is dropped, so assistive tech reported no
+ * selection), and through the raw attribute of every radio in the list.
  *
  * The list is narrowed with the modal's own search so every radio fits in the
- * scroll viewport: the assertions read real toggles, not scroll acrobatics.
+ * scroll viewport: the assertions read real toggles, not scroll acrobatics. A
+ * row the search filters out is unrendered, not unchecked, so the cart-line
+ * counts are read with the whole narrowed set on screen.
  */
-test("the proposal radios toggle cart lines independently", async ({
+test("the proposal radios toggle the requested cart lines independently", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -25,52 +33,50 @@ test("the proposal radios toggle cart lines independently", async ({
 
   await page
     .getByRole("button", {
-      name: "Pedir match por Vermut Rosso (muy bueno)",
+      name: "Proponer intercambio por Vermut Rosso (muy bueno)",
       exact: true,
     })
     .click();
-  // The modal carries two radio sections (issue #162); this test drives the
-  // offer side. Narrow the own inventory to a handful of rows so every radio
-  // is in the sheet's scroll viewport.
-  await page.getByTestId("own-package-search").fill("aceite");
-  const radios = page.getByTestId("own-package-list").getByRole("radio");
-  await expect(radios).toHaveCount(3);
 
-  const checked = page
-    .getByTestId("own-package-list")
-    .getByRole("radio", { checked: true });
-  const first = radios.nth(0);
-  const second = radios.nth(1);
+  // The modal lists the target's inventory (a proposal names one side only).
+  // Narrow it to the rosso packages so every radio is in the sheet's viewport.
+  await page.getByTestId("target-package-search").fill("vermut rosso");
 
-  // The OFFER cart starts empty: nothing is checked in its section. (The ask
-  // side starts with the tapped card, by design.)
-  await expect(checked).toHaveCount(0);
+  const list = page.getByTestId("target-package-list");
+  const radioNamed = (name: string) =>
+    list.getByRole("radio", { name: `Seleccionar ${name}` });
+  const checked = list.getByRole("radio", { checked: true });
 
-  // Choosing a package adds it to the cart: the radio checks.
-  await second.click();
+  const rossoOneLiter = radioNamed("Vermut Rosso x 1 litro");
+  const tappedCard = radioNamed("Vermut Rosso (muy bueno)");
+  await expect(rossoOneLiter).toBeVisible();
+  await expect(tappedCard).toBeVisible();
+
+  // The tapped card is the cart's first line; nothing else is selected.
   await expect(checked).toHaveCount(1);
   expect(await checked.getAttribute("aria-label")).toBe(
-    await second.getAttribute("aria-label"),
+    "Seleccionar Vermut Rosso (muy bueno)",
   );
 
-  // The cart is multi-select: a second package checks without unchecking the
-  // first — two lines, two PAP offered.
-  await first.click();
+  // Choosing a package adds it to the cart: the radio checks.
+  await rossoOneLiter.click();
   await expect(checked).toHaveCount(2);
+  await expect(rossoOneLiter).toHaveAttribute("aria-checked", "true");
+  await expect(tappedCard).toHaveAttribute("aria-checked", "true");
 
-  // Unchecking removes the line: back to one line, still the second package.
-  await first.click();
+  // Unchecking removes the line: back to one line, still the tapped card.
+  await rossoOneLiter.click();
   await expect(checked).toHaveCount(1);
   expect(await checked.getAttribute("aria-label")).toBe(
-    await second.getAttribute("aria-label"),
+    "Seleccionar Vermut Rosso (muy bueno)",
   );
 
   const raw = await page.evaluate(() =>
     Array.from(
       document
-        .querySelector('[data-testid="own-package-list"]')
+        .querySelector('[data-testid="target-package-list"]')
         ?.querySelectorAll('[role="radio"]') ?? [],
     ).map((el) => el.getAttribute("aria-checked")),
   );
-  expect(raw.filter((c) => c === "true")).toHaveLength(1);
+  expect(raw.filter((value) => value === "true")).toHaveLength(1);
 });

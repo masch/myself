@@ -1,7 +1,6 @@
 import type { z } from "zod";
 import type {
-  counterOfferHistorySchema,
-  counterOfferInputSchema,
+  acceptTradeInputSchema,
   createTradeProposalInputSchema,
   deliveryConfirmationSchema,
   geoLocationSchema,
@@ -27,10 +26,9 @@ export type PackagedPackageCatalog = z.infer<typeof packagedCatalogSchema>;
 export type ProductPackage = z.infer<typeof productPackageSchema>;
 export type TradeMatchStatus = z.infer<typeof tradeMatchStatusSchema>;
 export type DeliveryConfirmation = z.infer<typeof deliveryConfirmationSchema>;
-export type CounterOfferHistory = z.infer<typeof counterOfferHistorySchema>;
 export type TradeMatch = z.infer<typeof tradeMatchSchema>;
 export type CreateTradeProposalInput = z.infer<
   typeof createTradeProposalInputSchema
 >;
-export type CounterOfferInput = z.infer<typeof counterOfferInputSchema>;
+export type AcceptTradeInput = z.infer<typeof acceptTradeInputSchema>;
 export type TradeLine = z.infer<typeof tradeLineSchema>;

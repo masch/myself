@@ -3,55 +3,46 @@ import { z } from "zod";
 export const DEFAULT_PAP_VALUE_ARS = 50000;
 
 /**
- * Negotiation rules for trade proposals (issue #162, amendment rules 9-10).
+ * Exchange rules for trade proposals (see
+ * `odd/tasks/dpap-single-round-exchange.md`).
  *
- * App-level constants, not user settings: the POC keeps every knob the
- * negotiation turns on in one place, so a change is a code review, never a
- * stored value that one install set differently.
+ * App-level constants, not user settings: the POC keeps every knob in one
+ * place, so a change is a code review, never a stored value that one install
+ * set differently.
  */
 
 /**
- * Rule 9: the maximum number of counter-offer rounds a match may carry. The
- * receiver of a proposal at this round may only accept or reject.
- */
-export const MAX_COUNTER_ROUNDS = 50;
-
-/**
- * Rule 10: how long a live proposal stays answerable. Every live proposal
- * stores an `expiresAt` derived from this value; expiry is lazy.
+ * How long a live proposal stays answerable. Every live proposal stores an
+ * `expiresAt` derived from this value; expiry is lazy. With no counter-offer
+ * loop, this TTL and the requester's withdrawal are the only ways the target's
+ * reserved stock comes back.
  */
 export const PROPOSAL_TTL_MS = 48 * 3600 * 1000;
 
 /**
- * Rule 3: one line of a two-sided trade cart — units ≥ 1 of one exact
- * package. Every package is priced at exactly 1 PAP, so balancing carts is
- * counting units, never price arithmetic.
+ * One line of a trade side — units ≥ 1 of one exact package. Every package is
+ * priced at exactly 1 PAP, so balancing carts is counting units, never price
+ * arithmetic.
  */
 export const tradeLineSchema = z.object({
   packageId: z.string().min(1),
   units: z.number().int().min(1),
 });
 
+const sumLineUnits = (lines: readonly { units: number }[]): number =>
+  lines.reduce((total, line) => total + line.units, 0);
+
 /**
- * Rule 1's counting form: Σ units(offered) must equal Σ units(target) and be
- * at least 1. This is the schema-level half of the symmetry rule — the store
- * adds ownership, derivability and stock on top of it.
+ * The cart the target producer builds when accepting: it chooses from the
+ * requester's own catalog, so the offered side materializes at accept time and
+ * never exists while the proposal is pending.
  */
-export const balancedLinesSchema = z
-  .object({
-    offeredLines: z.array(tradeLineSchema).min(1),
-    targetLines: z.array(tradeLineSchema).min(1),
-  })
-  .refine(
-    ({ offeredLines, targetLines }) => {
-      const sum = (lines: { units: number }[]) =>
-        lines.reduce((total, line) => total + line.units, 0);
-      return sum(offeredLines) === sum(targetLines) && sum(offeredLines) >= 1;
-    },
-    {
-      error: "Los dos lados deben sumar la misma cantidad de PAP",
-    },
-  );
+export const acceptTradeInputSchema = z.object({
+  matchId: z.string().min(1),
+  /** The accepting target — the store checks it is this match's target. */
+  producerId: z.string().min(1),
+  offeredLines: z.array(tradeLineSchema).min(1),
+});
 
 export const PRODUCTION_TYPES = [
   "ORGANIC",
@@ -152,7 +143,6 @@ export const productPackageSchema = z.object({
 
 export const TRADE_MATCH_STATUSES = [
   "PENDING",
-  "COUNTER_OFFERED",
   "ACCEPTED",
   "WAITING_DELIVERY",
   "COMPLETED",
@@ -160,6 +150,7 @@ export const TRADE_MATCH_STATUSES = [
   "EXPIRED",
   "CANCELLED_INSUFFICIENT_STOCK",
   "CANCELLED_BY_PRODUCER",
+  "CANCELLED_BY_REQUESTER",
 ] as const;
 
 export const tradeMatchStatusSchema = z.enum(TRADE_MATCH_STATUSES);
@@ -169,28 +160,36 @@ export const deliveryConfirmationSchema = z.object({
   confirmedByTarget: z.boolean(),
 });
 
-export const counterOfferHistorySchema = z.object({
-  previousOfferedPackageId: z.string().min(1),
-  /** The total the previous round traded, so the re-check shows the delta. */
-  previousTotalPap: z.number().int().positive(),
-  counterOfferedAt: z.iso.datetime(),
-});
+/**
+ * Statuses whose match legitimately ended before anyone built an offer, so an
+ * empty `offeredLines` is valid there and only there. From `ACCEPTED` on the
+ * offered cart must exist and balance the requested one.
+ */
+const NO_OFFER_STATUSES: readonly string[] = [
+  "PENDING",
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED_BY_REQUESTER",
+  "CANCELLED_INSUFFICIENT_STOCK",
+];
 
-export const tradeMatchSchema = balancedLinesSchema
-  .extend({
+export const tradeMatchSchema = z
+  .object({
     id: z.string().min(1),
     requesterId: z.string().min(1),
     targetProducerId: z.string().min(1),
     papSnapshotArs: z.number().positive(),
     /**
-     * Derives from the carts and is pinned to them by the refinement below: a
-     * payload whose total disagrees with the carts it carries is rejected, not
-     * displayed (PR #163 review — a peer 2↔2 payload with totalPap 1 would
-     * show 1 PAP and consume two units per side).
+     * The requested amount: Σ units of the target cart. Pinned to it by the
+     * refinement below, and equal to both sides once the match is accepted.
      */
     totalPap: z.number().int().positive(),
-    /** Counter-offer round: 0 is the original proposal (rule 9). */
-    round: z.number().int().min(0),
+    /**
+     * Empty while `PENDING`: under the single-round rule the requester names
+     * only what it wants, and the target builds this side when accepting.
+     */
+    offeredLines: z.array(tradeLineSchema),
+    targetLines: z.array(tradeLineSchema).min(1),
     /**
      * The exact per-package units acceptance consumed, recorded by the accept
      * transition. A later rollback restores these units, not a seed-capped
@@ -200,36 +199,46 @@ export const tradeMatchSchema = balancedLinesSchema
     consumedUnits: z.record(z.string(), z.number().int().positive()).optional(),
     status: tradeMatchStatusSchema,
     deliveryConfirmation: deliveryConfirmationSchema,
-    counterOfferHistory: counterOfferHistorySchema.optional(),
+    /** When the target accepted with its cart — the exchange's own record. */
+    acceptedAt: z.iso.datetime().optional(),
     expiresAt: z.iso.datetime(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
-  .refine(
-    ({ offeredLines, totalPap }) => {
-      const offeredTotal = offeredLines.reduce(
-        (total, line) => total + line.units,
-        0,
-      );
-      return offeredTotal === totalPap;
-    },
-    { error: "totalPap must equal Σ units of the offered cart" },
-  );
+  .superRefine((match, ctx) => {
+    const requested = sumLineUnits(match.targetLines);
+    if (match.totalPap !== requested) {
+      ctx.addIssue({
+        code: "custom",
+        message: "totalPap must equal Σ units of the requested cart",
+      });
+    }
 
-export const createTradeProposalInputSchema = balancedLinesSchema.extend({
+    if (match.offeredLines.length === 0) {
+      if (!NO_OFFER_STATUSES.includes(match.status)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "an accepted match must carry the offered cart",
+        });
+      }
+      return;
+    }
+
+    if (sumLineUnits(match.offeredLines) !== requested) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Los dos lados deben sumar la misma cantidad de PAP",
+      });
+    }
+  });
+
+export const createTradeProposalInputSchema = z.object({
   requesterId: z.string().min(1),
   targetProducerId: z.string().min(1),
+  /** What the requester asks for; the offered side does not exist yet. */
+  targetLines: z.array(tradeLineSchema).min(1),
   papConfigArs: z.number().positive().default(DEFAULT_PAP_VALUE_ARS),
   ttlHours: z.number().positive().default(48),
-});
-
-export const counterOfferInputSchema = z.object({
-  matchId: z.string().min(1),
-  /** Either party may counter (rule 8); the offer re-check returns to the other. */
-  producerId: z.string().min(1),
-  offeredLines: z.array(tradeLineSchema).min(1),
-  /** Omitted keeps the current target cart — valid when the offered Σ still balances it. */
-  targetLines: z.array(tradeLineSchema).optional(),
 });
 
 /**

@@ -1,11 +1,10 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, StyleSheet } from "react-native";
 import { router } from "expo-router";
 import {
   ScreenContainer,
   EmptyState,
   ThemedText,
-  AppButton,
   useToast,
 } from "@/components";
 import { colors, fontWeights, layout, spacing } from "@/theme";
@@ -16,6 +15,8 @@ import {
   GondolaFilterBar,
   GondolaSearch,
   TradeProposalModal,
+  InboxEntryRow,
+  isAwaitingReply,
   useGondolaParams,
   filterGondolaPackages,
   toggleProducerFilter,
@@ -64,7 +65,6 @@ export default function BarterScreen() {
     producers,
     papConfigArs,
     gondolaPackages,
-    activeProducerPackages,
     packages,
     availableUnits,
     incomingMatches,
@@ -78,6 +78,7 @@ export default function BarterScreen() {
     setMaxDistanceKm,
     setProducerFilter,
     createTradeProposal,
+    checkExpiredMatches,
     resetToSeed,
   } = useBarter();
 
@@ -109,10 +110,21 @@ export default function BarterScreen() {
     },
   });
 
-  // Proposals waiting on the active producer's decision.
-  const actionableCount =
-    incomingMatches.filter((m) => m.status === "PENDING").length +
-    outgoingMatches.filter((m) => m.status === "COUNTER_OFFERED").length;
+  // Expiry is lazy, so the screen that counts owed answers settles it first:
+  // the badge then reads the same statuses the inbox cards show. The predicate
+  // itself comes from the inbox, so the two can never disagree about who owes
+  // what.
+  useEffect(() => {
+    checkExpiredMatches();
+  }, [checkExpiredMatches]);
+
+  // Proposals waiting on the active producer's decision: only a request it
+  // received has an answer owed. Its own pending proposals wait on the other
+  // side, so they are not counted here.
+  const actionableCount = activeProducer
+    ? incomingMatches.filter((m) => isAwaitingReply(m, activeProducer.id))
+        .length
+    : 0;
 
   // The search and the two chip filters narrow the same list, so the header count
   // and the empty state always describe what is on screen.
@@ -127,9 +139,7 @@ export default function BarterScreen() {
     () =>
       new Set(
         outgoingMatches
-          .filter(
-            (m) => m.status === "PENDING" || m.status === "COUNTER_OFFERED",
-          )
+          .filter((m) => m.status === "PENDING")
           .flatMap((m) => m.targetLines.map((line) => line.packageId)),
       ),
     [outgoingMatches],
@@ -152,24 +162,22 @@ export default function BarterScreen() {
     setProducerFilter(undefined);
   }, [setProducerFilter]);
 
-  const handleConfirmProposal = (
-    offeredLines: TradeLine[],
-    targetLines: TradeLine[],
-  ) => {
+  const handleConfirmProposal = (targetLines: TradeLine[]) => {
     if (!selectedTargetPackage || !activeProducer) return;
 
     try {
+      // One side only (S1): the requester names what it wants, and nothing of
+      // its own is reserved until the target answers with its offer.
       createTradeProposal({
         requesterId: activeProducer.id,
         targetProducerId: selectedTargetPackage.producerId,
-        offeredLines,
         targetLines,
       });
 
       toast.success(
-        `¡Propuesta enviada a ${
+        `Propuesta enviada a ${
           producers.find((p) => p.id === selectedTargetPackage.producerId)?.name
-        }!`,
+        }.`,
       );
       setSelectedTargetPackage(null);
     } catch (err) {
@@ -243,14 +251,8 @@ export default function BarterScreen() {
 
       {/* Inbox entry point */}
       <View style={styles.inboxRow}>
-        <AppButton
-          title={
-            actionableCount > 0
-              ? `Bandeja de Trueques (${actionableCount})`
-              : "Bandeja de Trueques"
-          }
-          variant="secondary"
-          size="compact"
+        <InboxEntryRow
+          awaitingCount={actionableCount}
           onPress={() => router.push("/barter-inbox")}
         />
       </View>
@@ -341,7 +343,6 @@ export default function BarterScreen() {
         visible={!!selectedTargetPackage}
         targetPackage={selectedTargetPackage}
         targetProducerName={targetProducer?.name}
-        availableOwnPackages={activeProducerPackages}
         availableTargetPackages={targetProducerPackages}
         availableUnits={availableUnits}
         onConfirmProposal={handleConfirmProposal}

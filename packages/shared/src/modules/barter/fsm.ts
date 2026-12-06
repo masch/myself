@@ -1,21 +1,14 @@
 import type { TradeMatchStatus } from "./types";
 
 const ALLOWED_TRANSITIONS: Record<TradeMatchStatus, TradeMatchStatus[]> = {
+  // Single-round rule: the requester withdraws or the target answers once.
+  // There is no self-transition — a counter-offer no longer exists.
   PENDING: [
-    "COUNTER_OFFERED",
     "ACCEPTED",
     "REJECTED",
     "EXPIRED",
     "CANCELLED_INSUFFICIENT_STOCK",
-  ],
-  COUNTER_OFFERED: [
-    // Rule 8 of issue #162: a counter-offer returns to the other producer, who
-    // may counter again — the negotiation ping-pongs on the same match.
-    "COUNTER_OFFERED",
-    "ACCEPTED",
-    "REJECTED",
-    "EXPIRED",
-    "CANCELLED_INSUFFICIENT_STOCK",
+    "CANCELLED_BY_REQUESTER",
   ],
   ACCEPTED: ["WAITING_DELIVERY", "CANCELLED_BY_PRODUCER"],
   WAITING_DELIVERY: ["COMPLETED", "CANCELLED_BY_PRODUCER"],
@@ -24,6 +17,7 @@ const ALLOWED_TRANSITIONS: Record<TradeMatchStatus, TradeMatchStatus[]> = {
   EXPIRED: [],
   CANCELLED_INSUFFICIENT_STOCK: [],
   CANCELLED_BY_PRODUCER: [],
+  CANCELLED_BY_REQUESTER: [],
 };
 
 export function canTransition(
@@ -57,9 +51,9 @@ export function requiresStockDeduction(
   from: TradeMatchStatus,
   to: TradeMatchStatus,
 ): boolean {
-  return (
-    (from === "PENDING" || from === "COUNTER_OFFERED") && to === "ACCEPTED"
-  );
+  // Only the accept transition consumes stock: a withdrawal moves nothing
+  // because the requester never reserved its own side.
+  return from === "PENDING" && to === "ACCEPTED";
 }
 
 export function requiresStockRollback(
