@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import React from "react";
+import { renderToString } from "react-dom/server";
 import type { ProductPackage, TradeMatch } from "@myself/shared";
 import { SEED_PACKAGES, SEED_PRODUCERS } from "../../barter-store";
 import { offerBalanceError, type CartDraft } from "../../cart-draft";
@@ -7,8 +9,11 @@ import {
   getOfferCandidates,
   getTradeRole,
   hasPendingActions,
+  inboxEntryLabel,
+  inboxEntrySubtitle,
   summarizeProducerTrades,
 } from "../../inbox-utils";
+import { InboxEntryRow } from "../inbox-entry-row";
 
 const [requester, target, outsider] = SEED_PRODUCERS;
 
@@ -305,5 +310,34 @@ describe("Barter inbox: does this producer have something to do?", () => {
         completed: 3,
       }),
     ).toBe(false);
+  });
+});
+
+describe("Inbox entry row: the count says what it means", () => {
+  it("names the queue when one proposal waits and when several do", () => {
+    expect(inboxEntrySubtitle(0)).toBeNull();
+    expect(inboxEntrySubtitle(1)).toBe("1 trueque espera tu respuesta");
+    expect(inboxEntrySubtitle(3)).toBe("3 trueques esperan tu respuesta");
+  });
+
+  it("carries the reason in its accessible name, not only the destination", () => {
+    expect(inboxEntryLabel(0)).toBe("Bandeja de Trueques");
+    expect(inboxEntryLabel(2)).toBe(
+      "Bandeja de Trueques. 2 trueques esperan tu respuesta",
+    );
+  });
+
+  it("renders the count and its reason, and stays quiet with nothing pending", () => {
+    const waiting = renderToString(
+      <InboxEntryRow awaitingCount={1} onPress={() => {}} />,
+    );
+    expect(waiting).toContain("Bandeja de Trueques");
+    expect(waiting).toContain("1 trueque espera tu respuesta");
+
+    const empty = renderToString(
+      <InboxEntryRow awaitingCount={0} onPress={() => {}} />,
+    );
+    expect(empty).toContain("Bandeja de Trueques");
+    expect(empty).not.toContain("espera tu respuesta");
   });
 });

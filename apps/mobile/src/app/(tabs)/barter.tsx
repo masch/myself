@@ -5,7 +5,6 @@ import {
   ScreenContainer,
   EmptyState,
   ThemedText,
-  AppButton,
   useToast,
 } from "@/components";
 import { colors, fontWeights, layout, spacing } from "@/theme";
@@ -16,6 +15,7 @@ import {
   GondolaFilterBar,
   GondolaSearch,
   TradeProposalModal,
+  InboxEntryRow,
   useGondolaParams,
   filterGondolaPackages,
   toggleProducerFilter,
@@ -240,14 +240,8 @@ export default function BarterScreen() {
 
       {/* Inbox entry point */}
       <View style={styles.inboxRow}>
-        <AppButton
-          title={
-            actionableCount > 0
-              ? `Bandeja de Trueques (${actionableCount})`
-              : "Bandeja de Trueques"
-          }
-          variant="secondary"
-          size="compact"
+        <InboxEntryRow
+          awaitingCount={actionableCount}
           onPress={() => router.push("/barter-inbox")}
         />
       </View>

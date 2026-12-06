@@ -5,3 +5,4 @@ export * from "./gondola-search";
 export * from "./trade-proposal-modal";
 export * from "./trade-match-card";
 export * from "./offer-builder-modal";
+export * from "./inbox-entry-row";
