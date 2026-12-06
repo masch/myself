@@ -177,8 +177,8 @@ CANCELLED_BY_REQUESTER` nuevo, libera el stock de B sin esperar el TTL (S7).
   reintroducir el ping-pong como código muerto que el commit siguiente borra.
   Decisión del usuario: un solo commit, review nativo no ejecutado.
 
-- **Completion & Delivery**: rama `feat/dpap-single-round-exchange`, un único
-  commit de unidad de trabajo (25 archivos, +1255/−1568 líneas: el cambio borra
+- **Completion & Delivery**: rama `feat/dpap-single-round-exchange`, commit
+  `4309ed2` — un único commit de unidad de trabajo (25 archivos, +1255/−1568 líneas: el cambio borra
   más de lo que agrega). Verificado: `bun turbo run lint typecheck test` 9/9
   tareas verdes (289 tests de barter, 0 fail), `bunx tsc --noEmit` limpio en
   shared y mobile, `make check-e2e-web` 58/58 en Chromium, y `make check`
