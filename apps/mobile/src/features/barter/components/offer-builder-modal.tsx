@@ -75,6 +75,22 @@ export function OfferBuilderModal({
   const balanceError = offerBalanceError(draft, match.totalPap);
   const canSubmit = balanceError === null;
 
+  // A draft line can outlive its candidacy: another accepted trade may consume
+  // the requester's last units while this sheet is open, which drops the
+  // package from the menu. The row stays so the target can take the units out
+  // — a line you cannot see is a line you cannot remove, and the cart would
+  // keep blocking the gate.
+  const candidateIds = new Set(candidates.map((pkg) => pkg.id));
+  const offerRows = [
+    ...candidates,
+    ...draft.lines
+      .filter((line) => !candidateIds.has(line.packageId))
+      .flatMap((line) => {
+        const pkg = allPackages.find((entry) => entry.id === line.packageId);
+        return pkg ? [pkg] : [];
+      }),
+  ];
+
   /** Moves one line in or out of the cart; 0 removes it. */
   const setUnits = (pkg: ProductPackage, units: number) => {
     const available = availabilityOf(pkg.id);
@@ -106,46 +122,51 @@ export function OfferBuilderModal({
             </ThemedText>
           </View>
 
-          {/* What the requester asked for: the side that never changes. One
-              row per package, like the offer list below, so a multi-package
-              request reads as a list instead of a wrapped sentence. */}
-          <Card variant="subdued" style={styles.requestCard}>
-            <ThemedText variant="caption1" style={styles.cardHeader}>
-              TE PIDEN:
-            </ThemedText>
-            {match.targetLines.map((line) => {
-              const pkg = allPackages.find((p) => p.id === line.packageId);
-              return (
-                <View
-                  key={line.packageId}
-                  style={styles.requestRow}
-                  testID={`requested-${line.packageId}`}
-                >
-                  <View style={styles.requestRowText}>
-                    <ThemedText variant="headline" style={styles.requestTitle}>
-                      {pkg?.title ?? line.packageId}
-                    </ThemedText>
-                    {pkg ? <CatalogDisclosure pkg={pkg} /> : null}
-                  </View>
-                  <ThemedText variant="body" style={styles.requestUnits}>
-                    ×{line.units}
-                  </ThemedText>
-                </View>
-              );
-            })}
-            <View style={styles.requestMeta}>
-              <Badge
-                label={`${match.totalPap} PAP`}
-                variant="primary"
-                size="sm"
-              />
-            </View>
-          </Card>
-
           <ScrollView
             style={styles.sheetBody}
             contentContainerStyle={styles.sheetBodyContent}
           >
+            {/* What the requester asked for: the side that never changes. One
+                  row per package, like the offer list below, so a multi-package
+                  request reads as a list instead of a wrapped sentence. It lives
+                  inside the scroll body because a long request must be able to
+                  scroll, or it would push the balance and the buttons off the
+                  sheet. */}
+            <Card variant="subdued" style={styles.requestCard}>
+              <ThemedText variant="caption1" style={styles.cardHeader}>
+                TE PIDEN:
+              </ThemedText>
+              {match.targetLines.map((line) => {
+                const pkg = allPackages.find((p) => p.id === line.packageId);
+                return (
+                  <View
+                    key={line.packageId}
+                    style={styles.requestRow}
+                    testID={`requested-${line.packageId}`}
+                  >
+                    <View style={styles.requestRowText}>
+                      <ThemedText
+                        variant="headline"
+                        style={styles.requestTitle}
+                      >
+                        {pkg?.title ?? line.packageId}
+                      </ThemedText>
+                      {pkg ? <CatalogDisclosure pkg={pkg} /> : null}
+                    </View>
+                    <ThemedText variant="body" style={styles.requestUnits}>
+                      ×{line.units}
+                    </ThemedText>
+                  </View>
+                );
+              })}
+              <View style={styles.requestMeta}>
+                <Badge
+                  label={`${match.totalPap} PAP`}
+                  variant="primary"
+                  size="sm"
+                />
+              </View>
+            </Card>
             <ThemedText variant="headline" style={styles.sectionTitle}>
               Elegí qué querés de {requesterName ?? "el solicitante"} (1 PAP por
               paquete):
@@ -157,7 +178,7 @@ export function OfferBuilderModal({
                 para armar la oferta.
               </ThemedText>
             ) : (
-              candidates.map((pkg) => {
+              offerRows.map((pkg) => {
                 const units = unitsOf(pkg.id);
                 const available = availabilityOf(pkg.id);
                 const atCap = units >= available;

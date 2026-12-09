@@ -178,7 +178,7 @@ describe("a stored install written before the catalog", () => {
   it("moves a stored match onto the catalog package that carries the product", () => {
     const state = boot({
       packages: STORED_POC_PACKAGES,
-      matches: [storedMatch()],
+      matches: [storedMatch({ status: "WAITING_DELIVERY" })],
       papConfigArs: 50000,
     }).getState();
 
@@ -213,7 +213,7 @@ describe("a stored install written before the catalog", () => {
   it("writes the cleaned state back instead of carrying it forever", () => {
     const store = boot({
       packages: STORED_POC_PACKAGES,
-      matches: [storedMatch()],
+      matches: [storedMatch({ status: "WAITING_DELIVERY" })],
       papConfigArs: 50000,
     });
 
@@ -265,7 +265,7 @@ describe("a stored install written before the catalog", () => {
         payload: {
           packages: [],
           matches: [
-            storedMatch({ id: "match-peer" }),
+            storedMatch({ id: "match-peer", status: "WAITING_DELIVERY" }),
             storedMatch({
               id: "match-peer-miel",
               offeredLines: [{ packageId: "pkg-vermut-miel", units: 1 }],

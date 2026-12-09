@@ -61,7 +61,9 @@ export default function BarterTradeScreen() {
   // accepts — so the side says so instead of reading as an empty cart.
   const offeredDescription = match.offeredLines.length
     ? describeCartSide(match.offeredLines, packages)
-    : `Se define cuando ${target?.name ?? "la otra parte"} acepta`;
+    : match.status === "PENDING"
+      ? `Se define cuando ${target?.name ?? "la otra parte"} acepta`
+      : "La propuesta se cerró sin intercambio";
   const targetDescription = describeCartSide(match.targetLines, packages);
 
   const isWaitingDelivery = match.status === "WAITING_DELIVERY";

@@ -64,7 +64,9 @@ function storedMatch(overrides: Partial<TradeMatch> = {}): TradeMatch {
     targetLines: [{ packageId: "cat-5", units: 1 }],
     papSnapshotArs: DEFAULT_PAP_VALUE_ARS,
     totalPap: 1,
-    status: "PENDING",
+    // A stored trade with an offered cart is an accepted one: under the
+    // single-round model a live proposal carries no offered side.
+    status: "WAITING_DELIVERY",
     deliveryConfirmation: {
       confirmedByRequester: false,
       confirmedByTarget: false,

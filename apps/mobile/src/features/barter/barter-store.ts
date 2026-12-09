@@ -493,10 +493,15 @@ function remapMatches(
       return [];
     }
 
+    // A live proposal has no offered side, whatever a previous build stored:
+    // keeping it would reserve the requester's units for a cart that the model
+    // says does not exist yet (S1, S5, L7).
+    const liveProposal = (match.status as string) === "PENDING";
+
     return [
       {
         ...withoutNegotiationFields(match),
-        offeredLines: remapLines(match.offeredLines),
+        offeredLines: liveProposal ? [] : remapLines(match.offeredLines),
         targetLines,
       },
     ];

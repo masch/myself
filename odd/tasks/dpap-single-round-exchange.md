@@ -19,7 +19,12 @@ BroadcastChannel `p2p_barter_sync_channel`).
   (`{ packageId, units }`, units ≥ 1). One persisted shape, not two: the match
   keeps its `offeredLines` field but it is `[]` while `PENDING`. The Σ balance
   refinement no longer applies to an empty offered side; it becomes: an empty
-  `offeredLines` is valid only while `PENDING`, otherwise `Σ offered === Σ target ≥ 1`.
+  `offeredLines` is valid in the statuses that end before an offer exists —
+  `PENDING`, and the terminal ends that never received one (`REJECTED`,
+  `EXPIRED`, `CANCELLED_BY_REQUESTER`, `CANCELLED_INSUFFICIENT_STOCK`); from the
+  accept on, `Σ offered === Σ target ≥ 1`. A stored or broadcast `PENDING` match
+  keeps no offered side at all, whatever a previous build wrote: keeping it
+  would reserve the requester's units for a cart the model says does not exist.
   The `totalPap === Σ offered` pin follows the same rule: while `PENDING`
   `totalPap` is the requested amount (Σ target), and from the accept on it stays
   equal to both sides.
@@ -182,6 +187,19 @@ CANCELLED_BY_REQUESTER` nuevo, libera el stock de B sin esperar el TTL (S7).
   reintentar el mismo candidato, así que el veredicto queda registrado
   sobre esta versión exacta.
 
+- L16 (review de PR #182, CodeRabbit): cinco hallazgos, los cinco válidos y
+  corregidos. (1) la pantalla de entrega decía "se define cuando acepta" también
+  en una propuesta retirada o rechazada — ahora es según estado; (2) un `PENDING`
+  guardado por el build anterior conservaba su carrito ofrecido y reservaba
+  unidades ajenas — la normalización lo vacía (S1, S5, L7), y los fixtures que
+  probaban el remapeo pasaron a un estado aceptado, que es donde el lado
+  ofrecido existe; (3) una petición larga empujaba el balance y los botones
+  fuera de la hoja — la tarjeta del pedido pasó dentro del cuerpo con scroll;
+  (4) una línea del borrador cuyo paquete dejaba de ser candidato no se podía
+  quitar — la lista ahora incluye las líneas del borrador y las muestra sin
+  stock para poder restarlas; (5) S1 decía "solo mientras PENDING" pero el
+  schema también admite vacío en los finales que nunca recibieron oferta — se
+  corrigió el texto del spec, no el código.
 - **Delivery shape**: la rama acumula 6 commits y ~4.062 líneas autoradas, muy
   por encima del slice de ~400. El corte en PRs encadenados no es posible por la
   atomicidad ya registrada en L15, así que se publica como un PR único contra
