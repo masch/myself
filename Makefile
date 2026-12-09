@@ -115,18 +115,21 @@ check-e2e-api: ## Run end-to-end API tests
 .PHONY: check-e2e-web
 check-e2e-web: ## Run Playwright browser E2E tests (Front ➔ API ➔ DB)
 	rm -f $(API_DIR)/test-e2e.db*
+	./scripts/free-e2e-ports.sh
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
 	bunx playwright test
 
 .PHONY: check-e2e-web-ui
 check-e2e-web-ui: ## Run Playwright browser E2E tests in interactive UI mode
 	rm -f $(API_DIR)/test-e2e.db*
+	./scripts/free-e2e-ports.sh
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
 	bunx playwright test --ui
 
 .PHONY: check-e2e-web-headed
 check-e2e-web-headed: ## Run Playwright browser E2E tests with visible browser window
 	rm -f $(API_DIR)/test-e2e.db*
+	./scripts/free-e2e-ports.sh
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
 	bunx playwright test --headed
 
