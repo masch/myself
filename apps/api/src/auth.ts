@@ -5,6 +5,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin, bearer } from "better-auth/plugins";
 import {
   authSchema,
+  DEFAULT_ROLE,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   passwordContentSchema,
@@ -423,7 +424,20 @@ export function createAuth(config: AppConfig) {
         },
       },
     },
-    plugins: [bearer(), admin()],
+    plugins: [
+      bearer(),
+      // S6: the role every user creation writes. This option is the whole mechanism — the
+      // admin plugin installs a `user.create.before` database hook that stores
+      // `role: defaultRole` (`plugins/admin/admin.mjs`), and it is what makes
+      // `DEFAULT_ROLE` a written value instead of a constant nobody reads. Without it
+      // the plugin's own default (`"user"`) silently decides.
+      //
+      // The sign-up body still cannot choose a role: the same plugin answers
+      // `400 FIELD_NOT_ALLOWED` for a `role` field, and `/admin/set-role` stays disabled
+      // below, so this default is the only role a public form can produce. A first Google
+      // sign-in creates its row through the same hook, so it inherits the same default.
+      admin({ defaultRole: DEFAULT_ROLE }),
+    ],
     disabledPaths: ADMIN_DISABLED_PATHS,
     advanced: {
       defaultCookieAttributes: cookies,

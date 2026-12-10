@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq, sql } from "drizzle-orm";
-import { account, user } from "@myself/shared";
+import { account, PRODUCER_ROLE, user } from "@myself/shared";
 import { createApp } from "../../app";
 import { AppConfig } from "../../config";
 import {
@@ -104,7 +104,10 @@ describe("registration writes are atomic (L22)", () => {
       .where(eq(user.email, REGISTERED_EMAIL));
     expect(created).toBeDefined();
     expect(created.emailVerified).toBe(false);
-    expect(created.role).toBe("user");
+    // The role the sign-up writes is the producer default, from the admin plugin's
+    // `defaultRole`; the request body cannot choose it (see the sign-up refusal in
+    // curated-writes-authorization.test.ts).
+    expect(created.role).toBe(PRODUCER_ROLE);
 
     const credentials = await db
       .select()

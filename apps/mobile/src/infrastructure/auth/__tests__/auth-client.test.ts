@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { desc, eq } from "drizzle-orm";
-import { DEMO_USER_EMAIL, generateEntityId, session } from "@myself/shared";
+import {
+  DEMO_USER_EMAIL,
+  generateEntityId,
+  PRODUCER_ROLE,
+  session,
+} from "@myself/shared";
 import { createApp } from "@myself/api/src/app";
 import { AppConfig } from "@myself/api/src/config";
 import {
@@ -212,7 +217,9 @@ describe("auth client over the real API (S8 bearer transport)", () => {
 
     expect(result.error).toBeNull();
     expect(result.user?.email).toBe(email);
-    expect(result.user?.role).toBe("user");
+    // A fresh sign-up carries the producer default the API writes, so the client sees
+    // the same role the stored row holds.
+    expect(result.user?.role).toBe(PRODUCER_ROLE);
     expect(state.token).toBeTruthy();
   });
 

@@ -9,9 +9,9 @@ import { colors, spacing } from "@/theme";
  * catalogue does not know is therefore handled as its own state, by naming the reason
  * instead of throwing.
  *
- * No product path reaches this: a sign-up writes `user`, and the seed writes `user` or
- * `admin`. A row edited by hand, or a role added to the catalogue before a tab allows it,
- * is what it catches.
+ * No product path reaches this: a sign-up writes `producer`, and the seed writes `user`,
+ * `admin` or `producer`, all of which match at least the settings tab. A row edited by
+ * hand, or a role added to the catalogue before a tab allows it, is what it catches.
  */
 export function NoTabAccessNotice() {
   return (
