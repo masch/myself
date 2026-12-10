@@ -14,9 +14,10 @@ import { TABS, visibleTabs } from "../tabs";
  * The tab bar and the permission matrix have to agree, and only the matrix decides.
  *
  * This file owns presentation, `SCREEN_ACCESS` owns visibility — for every screen, of which
- * the tab bar renders five. Since T4 that number is a platform limit on Android, not a
- * coincidence: the two practice screens share one tab so the bar never needs six.
- * The assertions here are the seam between them: a tab without a
+ * the tab bar renders six. The two practice screens share one tab because Android's native
+ * bar is documented as holding at most five, and the trade inbox is the entry that charges
+ * that limit: no role but `admin` ever sees six of them. The assertions here are the seam
+ * between the two: a tab without a
  * row, or a row without a route file, each break something at runtime, and neither is caught
  * by the type alone. That the matrix covers the rest of the route tree is asserted where the
  * tree is (`src/app/__tests__/route-tree.test.ts`).
@@ -43,13 +44,28 @@ describe("tab catalogue", () => {
       .map((entry) => entry.replace(/\.tsx$/, ""))
       .sort();
 
-    // Five routes since the two practice screens became one tab (T4): the four remaining
-    // content tabs, practice, and the gondola — never more, because a native tab bar holds
-    // five and Android's Material Tabs is the platform limit that decided the merge.
-    expect(routes).toHaveLength(5);
+    // Six routes: the five long-standing tabs and the trade inbox, which moved out of the
+    // gondola's header and into the bar. The count is asserted because the bar's budget is
+    // the reason two practice screens share one tab, and because `admin` now spends it to
+    // the end — a seventh entry is a decision, not an accident.
+    expect(routes).toHaveLength(6);
 
     const names: string[] = TABS.map((tab) => tab.name).sort();
     expect(names).toEqual(routes);
+  });
+
+  it("names the fair, its trades and the profile in the producer's bar", () => {
+    // The producer's whole bar, and the request that named it: Feria (the gondola it
+    // browses), Trueques (the inbox it owed answers on) and Perfil (the only surface that
+    // ends a session). The ordinary role keeps the four content tabs it always had.
+    const label = (name: string) =>
+      TABS.find((tab) => tab.name === name)?.label;
+
+    expect(["barter", "barter-inbox", "settings"].map(label)).toEqual([
+      "Feria",
+      "Trueques",
+      "Perfil",
+    ]);
   });
 
   it("merges the two practice screens into one tab", () => {
@@ -91,19 +107,24 @@ describe("visibleTabs", () => {
     }
   });
 
-  it("hides barter from the ordinary role, and all but two tabs from the producer", () => {
+  it("hides the trading tabs from the ordinary role, and all but three from the producer", () => {
     // Barter is the first restricted row, and the request pins both sides of it: the ordinary
-    // role gets every tab but the gondola, the producer gets the gondola and settings — the
-    // only surface where a session can be ended — and the admin gets the whole catalogue.
+    // role gets every tab but the two the producer trades through, the producer gets the
+    // fair, its trades and the profile — the only surface where a session can be ended — and
+    // the admin gets the whole catalogue, six entries wide.
     // This is the statement the matrix makes, applied by the catalogue, in catalogue order.
     const names = (role: string | null) =>
       visibleTabs(role).map((tab) => tab.name);
     const catalogue = TABS.map((tab) => tab.name);
 
     expect(names(USER_ROLE)).toEqual(
-      catalogue.filter((name) => name !== "barter"),
+      catalogue.filter((name) => name !== "barter" && name !== "barter-inbox"),
     );
     expect(names(ADMIN_ROLE)).toEqual(catalogue);
-    expect(names(PRODUCER_ROLE)).toEqual(["barter", "settings"]);
+    expect(names(PRODUCER_ROLE)).toEqual([
+      "barter",
+      "barter-inbox",
+      "settings",
+    ]);
   });
 });

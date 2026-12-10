@@ -22,10 +22,11 @@ test("the proposal radios toggle the requested cart lines independently", async 
 }) => {
   test.setTimeout(120000);
   await page.goto("/barter?producerId=naturaleza-viva");
-  await expect(page.getByTestId("active-producer-name")).toHaveText(
-    "Naturaleza Viva",
-    { timeout: 30000 },
-  );
+  // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+  // renders the same producer header: the assertion scopes to the gondola's own list.
+  await expect(
+    page.getByTestId("gondola-list").getByTestId("active-producer-name"),
+  ).toHaveText("Naturaleza Viva", { timeout: 30000 });
 
   // The vermut is the 890th printed package, so the virtualized gondola only
   // renders it once the search narrows the list.

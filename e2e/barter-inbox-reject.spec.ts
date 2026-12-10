@@ -72,10 +72,13 @@ test.describe("Barter inbox: rejecting a received proposal", () => {
     );
 
     await page.goto("/barter-inbox?producerId=naturaleza-viva");
-    await expect(page.getByTestId("active-producer-name")).toHaveText(
-      "Naturaleza Viva",
-      { timeout: 30000 },
-    );
+    // The inbox is a tab now, so the gondola's panel stays mounted beside it and renders the
+    // same producer header: the assertion scopes to the tab panel it means.
+    await expect(
+      page
+        .getByRole("tabpanel", { name: "Trueques" })
+        .getByTestId("active-producer-name"),
+    ).toHaveText("Naturaleza Viva", { timeout: 30000 });
 
     const reject = page.getByRole("button", { name: "Rechazar" });
     await expect(reject).toHaveCount(1);

@@ -18,7 +18,11 @@ test("token-replaced styles render their pre-change values", async ({
   test.setTimeout(120000);
   await page.goto("/barter?producerId=sabado");
 
-  const activeProducerName = page.getByTestId("active-producer-name");
+  // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+  // renders the same producer header: every header assertion scopes to the gondola's own
+  // list instead of matching both panels.
+  const gondola = page.getByTestId("gondola-list");
+  const activeProducerName = gondola.getByTestId("active-producer-name");
   await expect(activeProducerName).toHaveText("Vermut Sabado", {
     timeout: 30000,
   });
@@ -41,7 +45,7 @@ test("token-replaced styles render their pre-change values", async ({
 
   // The badge column: the 4px step as a gap.
   expect(
-    await page
+    await gondola
       .getByTestId("producer-badge-column")
       .evaluate((el) => getComputedStyle(el).gap),
   ).toBe("4px");
@@ -51,7 +55,7 @@ test("token-replaced styles render their pre-change values", async ({
   // the header and the inbox entry point, so vertical rhythm is the card's job
   // alone. The element asserted is the row itself instead of its first child.
   expect(
-    await page.getByTestId("producer-switch-row").evaluate((el) => {
+    await gondola.getByTestId("producer-switch-row").evaluate((el) => {
       const cs = getComputedStyle(el);
       return { gap: cs.gap, paddingTop: cs.paddingTop };
     }),
@@ -62,7 +66,7 @@ test("token-replaced styles render their pre-change values", async ({
   // own accessible name: the chip says "Cambiar", and the name states what it
   // changes.
   expect(
-    await page
+    await gondola
       .getByRole("button", { name: "Cambiar de productor", exact: true })
       .evaluate((el) => getComputedStyle(el).backgroundColor),
   ).toBe("rgba(52, 199, 89, 0.15)");

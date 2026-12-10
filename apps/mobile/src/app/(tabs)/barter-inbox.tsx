@@ -17,6 +17,20 @@ import {
 } from "@/features/barter";
 import type { TradeLine, TradeMatch } from "@myself/shared";
 
+/**
+ * The trade inbox, as a tab.
+ *
+ * It was a pushed screen reached from a row inside the gondola's header, which made the one
+ * thing a producer owes an answer on something it had to go looking for. As a tab it is one
+ * press from anywhere, and it opens on what is unanswered: `Recibidos` first, `Enviados`
+ * after it.
+ *
+ * The route name did not change with the move — it is still `barter-inbox`, still a row of
+ * `SCREEN_ACCESS`, and still the address the trade specs open (`/barter-inbox?producerId=…`).
+ * What changed is where the file lives, and with it the one prop this screen no longer needs:
+ * as a pushed screen it had to name the safe-area edges it owned, and as a tab it keeps the
+ * container's default edges, the same geometry the other tabs scroll in.
+ */
 export default function BarterInboxScreen() {
   const toast = useToast();
   const {
@@ -109,7 +123,7 @@ export default function BarterInboxScreen() {
   const sortedOutgoing = [...outgoingMatches].sort(sortByUpdatedDesc);
 
   return (
-    <ScreenContainer.Scroll edges={["top", "bottom"]} style={styles.container}>
+    <ScreenContainer.Scroll style={styles.container}>
       <ProducerHeaderSwitcher
         activeProducer={activeProducer}
         producers={producers}

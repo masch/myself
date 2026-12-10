@@ -11,6 +11,10 @@ import { test, expect, type Page } from "./fixtures";
  * picks between them, while `/meditation` and `/reflections` stay URLs that open the same
  * content with their view preselected.
  *
+ * The trade inbox later took a sixth slot, so the admin's bar now reads six against that
+ * documented maximum: an accepted risk, and the reason this file keeps counting the bar
+ * instead of asserting a subset of it. If Android drops an entry, this test says so.
+ *
  * The rule this file pins is the one the merge could quietly break: inside the tab, the
  * segment is local state, so switching it must not rewrite the address. The address of a
  * tab is `/practice`, full stop — otherwise both views would be writing their own
@@ -22,7 +26,7 @@ const PHONE = { width: 390, height: 800 };
 /** The tab bar's own tablist, not the segmented control inside a panel. */
 const tabBar = (page: Page) => page.getByRole("tablist", { name: "Main" });
 
-test("the bar holds five tabs, with both practice views under one of them", async ({
+test("the bar names the fair, the trades and the profile, with both practice views under one tab", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -30,17 +34,19 @@ test("the bar holds five tabs, with both practice views under one of them", asyn
   await page.goto("/");
 
   const tabs = tabBar(page).getByRole("tab");
-  await expect(tabs).toHaveCount(5, { timeout: 30000 });
+  await expect(tabs).toHaveCount(6, { timeout: 30000 });
 
   // The destination list an admin sees, in the order the catalogue declares it. Readings is
   // named by its own screen title on the web — the tab bar reads the route's title there,
-  // not the trigger's label — and that is unchanged by this work.
+  // not the trigger's label — and that is unchanged by this work. Trueques sits right after
+  // Feria because that is where the producer's three-tab bar renders it.
   await expect(tabs).toHaveText([
     "Home",
-    "Góndola",
+    "Feria",
+    "Trueques",
     "Práctica",
     "Meditation Readings",
-    "Settings",
+    "Perfil",
   ]);
 
   // The two screens the merge replaced are no longer tabs.

@@ -90,24 +90,6 @@ export function getOfferCandidates(
 }
 
 /**
- * The line under the inbox entry: what the count means, in words, and nothing
- * when there is nothing waiting. A count alone ("(1)") makes the reader guess
- * whether it is a queue to answer or a receipt.
- */
-export function inboxEntrySubtitle(awaitingCount: number): string | null {
-  if (awaitingCount < 1) return null;
-  return awaitingCount === 1
-    ? "1 trueque espera tu respuesta"
-    : `${awaitingCount} trueques esperan tu respuesta`;
-}
-
-/** The row's accessible name: where it lands, then why it wants attention. */
-export function inboxEntryLabel(awaitingCount: number): string {
-  const subtitle = inboxEntrySubtitle(awaitingCount);
-  return subtitle ? `Bandeja de Trueques. ${subtitle}` : "Bandeja de Trueques";
-}
-
-/**
  * Whether `producerId` still owes an answer on this match.
  *
  * Derived from `getMatchActionAvailability` instead of re-listing statuses, so

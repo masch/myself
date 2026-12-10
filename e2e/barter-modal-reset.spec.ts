@@ -21,7 +21,11 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
     test.setTimeout(120000);
 
     await page.goto("/barter?producerId=naturaleza-viva");
-    await expect(page.getByTestId("active-producer-name")).toHaveText(
+    // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+    // renders the same producer header: every header assertion scopes to the gondola's
+    // own list instead of matching both panels.
+    const gondola = page.getByTestId("gondola-list");
+    await expect(gondola.getByTestId("active-producer-name")).toHaveText(
       "Naturaleza Viva",
       { timeout: 30000 },
     );
@@ -82,10 +86,13 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
     // The operator becomes Vermut Sabado from the header switcher, without
     // reloading: a reload rebuilds the screen and hides the stale selection.
     // The switcher is a searchable selector because the catalog is 158 long.
-    await page.getByTestId("producer-switch-row").getByRole("button").click();
+    await gondola
+      .getByTestId("producer-switch-row")
+      .getByRole("button")
+      .click();
     await page.getByTestId("producer-search-input").fill("sabado");
     await page.getByTestId("producer-option-sabado").click();
-    await expect(page.getByTestId("active-producer-name")).toHaveText(
+    await expect(gondola.getByTestId("active-producer-name")).toHaveText(
       "Vermut Sabado",
     );
 

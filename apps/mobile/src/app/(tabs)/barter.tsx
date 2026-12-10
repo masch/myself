@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, StyleSheet } from "react-native";
-import { router } from "expo-router";
 import {
   ScreenContainer,
   EmptyState,
@@ -15,8 +14,6 @@ import {
   GondolaFilterBar,
   GondolaSearch,
   TradeProposalModal,
-  InboxEntryRow,
-  isAwaitingReply,
   useGondolaParams,
   filterGondolaPackages,
   toggleProducerFilter,
@@ -57,6 +54,10 @@ const gondolaKeyExtractor = (pkg: GondolaPackage) => pkg.id;
  * It touches no SQLite, so it was also one of the two screens a barter simulation tab could
  * render before T5 removed that mode; the reason the screen lives inside the tab group is
  * that the gondola is a tab.
+ *
+ * The tab is called Feria; the gondola is what the fair holds. The trade inbox used to be a
+ * row in this screen's header and is now a tab of its own, so a producer reads its queue
+ * without opening the shelf first.
  */
 export default function BarterScreen() {
   const toast = useToast();
@@ -67,7 +68,6 @@ export default function BarterScreen() {
     gondolaPackages,
     packages,
     availableUnits,
-    incomingMatches,
     outgoingMatches,
     matches,
     productionTypeFilter,
@@ -110,21 +110,13 @@ export default function BarterScreen() {
     },
   });
 
-  // Expiry is lazy, so the screen that counts owed answers settles it first:
-  // the badge then reads the same statuses the inbox cards show. The predicate
-  // itself comes from the inbox, so the two can never disagree about who owes
-  // what.
+  // Expiry is lazy, so a screen that reads proposal status settles it first: the pending
+  // chip on a card is read from `outgoingMatches`, and an expired proposal should stop being
+  // pending before the card is drawn. The trade tab settles the same statuses on its own
+  // mount; the predicate behind both comes from `inbox-utils`.
   useEffect(() => {
     checkExpiredMatches();
   }, [checkExpiredMatches]);
-
-  // Proposals waiting on the active producer's decision: only a request it
-  // received has an answer owed. Its own pending proposals wait on the other
-  // side, so they are not counted here.
-  const actionableCount = activeProducer
-    ? incomingMatches.filter((m) => isAwaitingReply(m, activeProducer.id))
-        .length
-    : 0;
 
   // The search and the two chip filters narrow the same list, so the header count
   // and the empty state always describe what is on screen.
@@ -232,8 +224,8 @@ export default function BarterScreen() {
 
   const trimmedQuery = query.trim();
 
-  // Everything above the list is its header, so the producer switcher, the inbox,
-  // the filters and the count scroll with the gondola instead of being a second
+  // Everything above the list is its header, so the producer switcher, the filters and the
+  // count scroll with the gondola instead of being a second
   // scrollable layer on top of it. The search field is the exception: it is
   // pinned above the list (see `fixedHeader` below), because a field that scrolls
   // is a field the software keyboard can cover.
@@ -248,14 +240,6 @@ export default function BarterScreen() {
         onSelectProducer={setActiveProducer}
         onResetSeed={resetToSeed}
       />
-
-      {/* Inbox entry point */}
-      <View style={styles.inboxRow}>
-        <InboxEntryRow
-          awaitingCount={actionableCount}
-          onPress={() => router.push("/barter-inbox")}
-        />
-      </View>
 
       {/* Filter bar: production type, distance and the card layout under test */}
       <GondolaFilterBar
@@ -355,9 +339,6 @@ export default function BarterScreen() {
 const styles = StyleSheet.create({
   listHeader: {
     gap: layout.cardGap,
-  },
-  inboxRow: {
-    marginHorizontal: spacing.md,
   },
   searchRow: {
     marginHorizontal: spacing.md,

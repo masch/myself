@@ -93,10 +93,17 @@ async function raiseKeyboard(page: Page) {
   });
 }
 
+/**
+ * The gondola's own list. The trade inbox is a tab now, so its panel stays mounted beside
+ * this one and renders the same producer header: the identity assertions scope to the list
+ * they mean instead of matching both panels.
+ */
+const gondola = (page: Page) => page.getByTestId("gondola-list");
+
 async function openGondola(page: Page) {
   await page.setViewportSize(PHONE);
   await page.goto("/barter?producerId=sabado");
-  await expect(page.getByTestId("active-producer-name")).toHaveText(
+  await expect(gondola(page).getByTestId("active-producer-name")).toHaveText(
     "Vermut Sabado",
     { timeout: 30000 },
   );
@@ -225,9 +232,10 @@ test("the producer identity stays in the list, one short scroll away", async ({
   await openGondola(page);
 
   // The identity block scrolls with the results; it is not unmounted by a search.
-  await expect(page.getByTestId("active-producer-name")).toBeInViewport();
+  const producerName = gondola(page).getByTestId("active-producer-name");
+  await expect(producerName).toBeInViewport();
   await page.getByTestId("gondola-search-input").fill("queso");
-  await expect(page.getByTestId("active-producer-name")).toHaveCount(1);
+  await expect(producerName).toHaveCount(1);
 });
 
 test("every distance option is fully visible at phone width", async ({
