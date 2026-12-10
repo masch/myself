@@ -57,7 +57,13 @@ export default function BarterTradeScreen() {
   const counterpart = role === "requester" ? target : requester;
   // The carts travel whole to every surface (issue #162): the delivery screen
   // and the WhatsApp message describe both sides with the shared formatter.
-  const offeredDescription = describeCartSide(match.offeredLines, packages);
+  // A live proposal has no offered cart yet — the target builds it when it
+  // accepts — so the side says so instead of reading as an empty cart.
+  const offeredDescription = match.offeredLines.length
+    ? describeCartSide(match.offeredLines, packages)
+    : match.status === "PENDING"
+      ? `Se define cuando ${target?.name ?? "la otra parte"} acepta`
+      : "La propuesta se cerró sin intercambio";
   const targetDescription = describeCartSide(match.targetLines, packages);
 
   const isWaitingDelivery = match.status === "WAITING_DELIVERY";

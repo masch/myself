@@ -64,8 +64,9 @@ function storedMatch(overrides: Partial<TradeMatch> = {}): TradeMatch {
     targetLines: [{ packageId: "cat-5", units: 1 }],
     papSnapshotArs: DEFAULT_PAP_VALUE_ARS,
     totalPap: 1,
-    round: 0,
-    status: "PENDING",
+    // A stored trade with an offered cart is an accepted one: under the
+    // single-round model a live proposal carries no offered side.
+    status: "WAITING_DELIVERY",
     deliveryConfirmation: {
       confirmedByRequester: false,
       confirmedByTarget: false,
@@ -170,10 +171,12 @@ describe("keepOnlyCatalogPackages", () => {
       matches: [
         storedMatch({
           id: "match-miel",
-          offeredLines: [{ packageId: "pkg-vermut-miel", units: 1 }],
+          offeredLines: [],
+          targetLines: [{ packageId: "pkg-vermut-miel", units: 1 }],
         }),
         storedMatch({
           id: "match-provoleta",
+          offeredLines: [],
           targetLines: [{ packageId: "pkg-queso-provoleta", units: 1 }],
         }),
       ],
@@ -182,37 +185,16 @@ describe("keepOnlyCatalogPackages", () => {
     expect(state.matches).toEqual([]);
   });
 
-  it("moves the counter-offer history with the trade", () => {
-    const match = storedMatch({
-      status: "COUNTER_OFFERED",
-      counterOfferHistory: {
-        previousOfferedPackageId: "pkg-vermut-pack4",
-        previousTotalPap: 1,
-        counterOfferedAt: new Date().toISOString(),
-      },
-    });
-
-    const state = keepOnlyCatalogPackages({ matches: [match] });
-
-    expect(
-      state.matches?.[0]?.counterOfferHistory?.previousOfferedPackageId,
-    ).toBe("cat-890");
-  });
-
-  it("drops a counter-offer history it cannot resolve, keeping the trade", () => {
-    const match = storedMatch({
-      status: "COUNTER_OFFERED",
-      counterOfferHistory: {
-        previousOfferedPackageId: "pkg-queso-provoleta",
-        previousTotalPap: 1,
-        counterOfferedAt: new Date().toISOString(),
-      },
-    });
+  it("keeps a live proposal whose requested side is the catalog's", () => {
+    // S1: an empty offered side is the normal shape of a pending proposal, so
+    // the purge must not read it as a match with nothing to trade.
+    const match = storedMatch({ offeredLines: [] });
 
     const state = keepOnlyCatalogPackages({ matches: [match] });
 
     expect(state.matches).toHaveLength(1);
-    expect(state.matches?.[0]?.counterOfferHistory).toBeUndefined();
+    expect(state.matches?.[0]?.offeredLines).toEqual([]);
+    expect(primaryTargetPackageId(state.matches?.[0]!)).toBe("cat-5");
   });
 
   it("reads a slice that is not a list as absent", () => {
@@ -274,7 +256,7 @@ describe("mergeCatalogPackages", () => {
 });
 
 describe("the seeded catalog trades 1:1", () => {
-  it("proposes a catalog package against another producer's catalog package", () => {
+  it("proposes a catalog package and accepts with one of the requester's own", () => {
     // A sibling test file can leave its fake web storage behind, so this store
     // pins the state it depends on instead of inheriting somebody else's.
     const store = createBarterStore({
@@ -285,24 +267,37 @@ describe("the seeded catalog trades 1:1", () => {
     store.setPapConfigArs(DEFAULT_PAP_VALUE_ARS);
     const onePap = SEED_PACKAGES.filter((pkg) => pkg.papValue === 1);
     const offered = onePap[0];
-    const target = onePap.find((pkg) => pkg.producerId !== offered.producerId);
+    const requested = onePap.find(
+      (pkg) => pkg.producerId !== offered.producerId,
+    );
 
-    if (!target) {
+    if (!requested) {
       throw new Error("The catalog carries no other producer's 1 PAP package");
     }
 
+    // One side only (S1): the requester names what it wants from the other
+    // producer, and the offer is the target's answer.
     const match = store.createTradeProposal({
       requesterId: offered.producerId,
-      targetProducerId: target.producerId,
-      offeredLines: [{ packageId: offered.id, units: 1 }],
-      targetLines: [{ packageId: target.id, units: 1 }],
+      targetProducerId: requested.producerId,
+      targetLines: [{ packageId: requested.id, units: 1 }],
     });
 
     expect(match.status).toBe("PENDING");
     expect(match.totalPap).toBe(1);
-    expect(primaryOfferedPackageId(match)).toBe(offered.id);
-    expect(primaryTargetPackageId(match)).toBe(target.id);
+    expect(match.offeredLines).toEqual([]);
+    expect(primaryTargetPackageId(match)).toBe(requested.id);
     expect(store.getState().matches).toHaveLength(1);
+
+    const accepted = store.acceptTradeMatch({
+      matchId: match.id,
+      producerId: requested.producerId,
+      offeredLines: [{ packageId: offered.id, units: 1 }],
+    });
+
+    expect(accepted.status).toBe("WAITING_DELIVERY");
+    expect(primaryOfferedPackageId(accepted)).toBe(offered.id);
+    expect(primaryTargetPackageId(accepted)).toBe(requested.id);
   });
 });
 

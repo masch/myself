@@ -65,10 +65,14 @@ describe("barter store: the state it writes itself", () => {
     const proposal = first.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "cat-890", units: 1 }],
       targetLines: [{ packageId: "cat-5", units: 1 }],
     });
-    first.acceptTradeMatch(proposal.id);
+    // The target answers with a cart of the requester's own catalog (S2, S3).
+    first.acceptTradeMatch({
+      matchId: proposal.id,
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [{ packageId: "cat-890", units: 1 }],
+    });
     first.updatePackageStock("cat-890", 3);
 
     const raw = mem.get(STORAGE_KEY);
@@ -102,10 +106,14 @@ describe("a reload with a live delivery and seed stock", () => {
     const proposal = first.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "cat-890", units: 1 }],
       targetLines: [{ packageId: "cat-5", units: 1 }],
     });
-    first.acceptTradeMatch(proposal.id);
+    // The target answers with a cart of the requester's own catalog (S2, S3).
+    first.acceptTradeMatch({
+      matchId: proposal.id,
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [{ packageId: "cat-890", units: 1 }],
+    });
     const raw = mem.get(STORAGE_KEY);
 
     const second = boot(raw);

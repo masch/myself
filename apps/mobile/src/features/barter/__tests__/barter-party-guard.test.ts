@@ -1,11 +1,14 @@
 /**
  * The store's party guard, at its boundaries.
  *
- * `rejectTradeMatch` and `confirmDelivery` both refuse a producer that is not
- * one of the match's two parties. The store is deliberately party-only, which
- * is broader than the inbox's role/status matrix in `inbox-utils` — that one
- * only offers the action on the party's turn — so these pins fix which half of
- * the boundary belongs to the store and which to the UI.
+ * `rejectTradeMatch`, `acceptTradeMatch`, `withdrawTradeProposal` and
+ * `confirmDelivery` all refuse a caller that is not one of the match's two
+ * parties, and acceptance is refused to the requester too: the target is the
+ * only side that answers a request. The store is deliberately party-only for
+ * the closing commands, which is broader than the inbox's role/status matrix in
+ * `inbox-utils` — that one only offers the action to the side whose turn it is —
+ * so these pins fix which half of the boundary belongs to the store and which
+ * to the UI.
  *
  * Rejection was the last command without the guard (issue #83, item 1), and
  * the ordering cases are what would catch it coming back: a foreign caller
@@ -37,6 +40,9 @@ import { FIXTURE_PACKAGES } from "./fixture-packages";
  * party" is tested against a real producer instead of a dropped one.
  */
 const OUTSIDER_ID = "granja-nova";
+
+const VERMUT_PACK = "pkg-fixture-vermut-pack4";
+const QUESO_GOUDA = "pkg-fixture-queso-gouda";
 
 let storage: Map<string, string>;
 let writes: number;
@@ -99,19 +105,16 @@ function propose(store: ReturnType<typeof createBarterStore>) {
   return store.createTradeProposal({
     requesterId: PRODUCER_IDS.VERMUT,
     targetProducerId: PRODUCER_IDS.QUESO,
-    offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-    targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+    targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
   });
 }
 
-function counterOnce(
-  store: ReturnType<typeof createBarterStore>,
-  matchId: string,
-) {
-  store.counterOfferTradeMatch({
+/** The accept the target of `propose` would send. */
+function accept(store: ReturnType<typeof createBarterStore>, matchId: string) {
+  return store.acceptTradeMatch({
     matchId,
     producerId: PRODUCER_IDS.QUESO,
-    offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
+    offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
   });
 }
 
@@ -153,7 +156,7 @@ describe("Barter store: the party guard boundaries", () => {
 
     // Then the transition, so a foreign caller sees what it saw before.
     const accepted = propose(store);
-    store.acceptTradeMatch(accepted.id);
+    accept(store, accepted.id);
     expect(() => store.rejectTradeMatch(accepted.id, "ghost")).toThrow(
       "Invalid transition from WAITING_DELIVERY to REJECTED",
     );
@@ -175,7 +178,27 @@ describe("Barter store: the party guard boundaries", () => {
     expect(expiredStore.getState().matches[0].status).toBe("PENDING");
   });
 
-  it("lets either party reject, on a fresh and on a countered proposal", () => {
+  it("lets only the target accept, refusing the requester and a foreign producer", () => {
+    // The requester named what it wants; the answer is the target's (S4, S6).
+    for (const caller of [PRODUCER_IDS.VERMUT, OUTSIDER_ID, ""]) {
+      const { store, peer } = seedStore();
+      const match = propose(store);
+      const before = snapshot(store, peer);
+
+      expect(() =>
+        store.acceptTradeMatch({
+          matchId: match.id,
+          producerId: caller,
+          offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+        }),
+      ).toThrow("Only the target producer can accept this proposal");
+
+      expect(snapshot(store, peer)).toEqual(before);
+      expect(store.getState().matches[0].status).toBe("PENDING");
+    }
+  });
+
+  it("lets either party reject a fresh proposal", () => {
     // The requester rejects the proposal it sent.
     {
       const { store } = seedStore();
@@ -194,21 +217,10 @@ describe("Barter store: the party guard boundaries", () => {
       );
     }
 
-    // A countered proposal is rejected the same way by a party...
-    {
-      const { store } = seedStore();
-      const match = propose(store);
-      counterOnce(store, match.id);
-      expect(store.rejectTradeMatch(match.id, PRODUCER_IDS.VERMUT).status).toBe(
-        "REJECTED",
-      );
-    }
-
-    // ...and refused by a foreign producer, which writes nothing.
+    // A foreign producer is refused and writes nothing.
     {
       const { store, peer } = seedStore();
       const match = propose(store);
-      counterOnce(store, match.id);
       const before = snapshot(store, peer);
 
       expect(() => store.rejectTradeMatch(match.id, OUTSIDER_ID)).toThrow(
@@ -216,14 +228,14 @@ describe("Barter store: the party guard boundaries", () => {
       );
 
       expect(snapshot(store, peer)).toEqual(before);
-      expect(store.getState().matches[0].status).toBe("COUNTER_OFFERED");
+      expect(store.getState().matches[0].status).toBe("PENDING");
     }
   });
 
   it("refuses a delivery confirmation from a producer that is not a party", () => {
     const { store, peer } = seedStore();
     const match = propose(store);
-    store.acceptTradeMatch(match.id);
+    accept(store, match.id);
     const before = snapshot(store, peer);
 
     expect(() => store.confirmDelivery(match.id, OUTSIDER_ID)).toThrow(

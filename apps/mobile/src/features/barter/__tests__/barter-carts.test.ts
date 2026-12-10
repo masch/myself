@@ -12,18 +12,28 @@ import {
   SEED_PACKAGES,
   type BarterStore,
 } from "../barter-store";
-import {
-  getMatchActionAvailability,
-  getCounterOfferCandidates,
-} from "../inbox-utils";
 import { restoreFakeWindow } from "./fake-window";
 
 const VERMUT = PRODUCER_IDS.VERMUT;
 const QUESO = PRODUCER_IDS.QUESO;
+/** Two packages of the requester's own catalog. */
 const ROSSO = "direct-vermut-rosso-750";
 const BLANCO = "direct-vermut-blanco-750";
-const QUESO_A = "cat-2";
-const QUESO_B = "cat-3";
+/** Two packages of the target's catalog: the side a proposal asks for. */
+const TARGET_A = "cat-2";
+const TARGET_B = "cat-3";
+
+/**
+ * A printed package of a producer that is party to none of these trades: the
+ * third-producer half of the offered-side ownership rule (S3).
+ */
+const THIRD_PARTY = SEED_PACKAGES.find(
+  (pkg) =>
+    pkg.producerId !== VERMUT &&
+    pkg.producerId !== QUESO &&
+    pkg.papValue === 1 &&
+    pkg.stockUnits > 0,
+)!;
 
 // Cart tests must be hermetic: another test file may stub globalThis
 // window/localStorage while these run (bun test interleaves files under
@@ -51,6 +61,17 @@ afterEach(() => {
 // before anything else runs (see `fake-window.ts`).
 afterAll(restoreFakeWindow);
 
+/** Declared stock of one package in a store. */
+function stockOf(store: BarterStore, packageId: string): number {
+  return store.getState().packages.find((pkg) => pkg.id === packageId)!
+    .stockUnits;
+}
+
+/** Every stock number, for "a refused command changed nothing" assertions. */
+function stockSnapshot(store: BarterStore): number[] {
+  return store.getState().packages.map((pkg) => pkg.stockUnits);
+}
+
 describe("createTradeProposal with carts (issue #162)", () => {
   let store: BarterStore;
 
@@ -59,47 +80,34 @@ describe("createTradeProposal with carts (issue #162)", () => {
     // The seed ships stock 1 per package; the scenarios need real inventories.
     store.updatePackageStock(ROSSO, 5);
     store.updatePackageStock(BLANCO, 5);
-    store.updatePackageStock(QUESO_A, 5);
-    store.updatePackageStock(QUESO_B, 5);
+    store.updatePackageStock(TARGET_A, 5);
+    store.updatePackageStock(TARGET_B, 5);
   });
 
-  it("accepts a 1:1 trade as one line per side with units 1 (regression)", () => {
+  it("requests a single target package as one line of one unit (regression)", () => {
     const match = store.createTradeProposal({
       requesterId: VERMUT,
       targetProducerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 1 }],
-      targetLines: [{ packageId: QUESO_A, units: 1 }],
+      targetLines: [{ packageId: TARGET_A, units: 1 }],
     });
     expect(match.totalPap).toBe(1);
-    expect(match.round).toBe(0);
     expect(match.status).toBe("PENDING");
+    // One side only (S1): the offered cart is the target's to build at accept.
+    expect(match.offeredLines).toEqual([]);
   });
 
-  it("accepts a mixed balanced cart (3 PAP ↔ 3 PAP)", () => {
+  it("requests a multi-package target cart and totals its units", () => {
     const match = store.createTradeProposal({
       requesterId: VERMUT,
       targetProducerId: QUESO,
-      offeredLines: [
-        { packageId: ROSSO, units: 2 },
-        { packageId: BLANCO, units: 1 },
-      ],
       targetLines: [
-        { packageId: QUESO_A, units: 2 },
-        { packageId: QUESO_B, units: 1 },
+        { packageId: TARGET_A, units: 2 },
+        { packageId: TARGET_B, units: 1 },
       ],
     });
     expect(match.totalPap).toBe(3);
-  });
-
-  it("rejects an unbalanced cart with the exact symmetry message", () => {
-    expect(() =>
-      store.createTradeProposal({
-        requesterId: VERMUT,
-        targetProducerId: QUESO,
-        offeredLines: [{ packageId: ROSSO, units: 3 }],
-        targetLines: [{ packageId: QUESO_A, units: 2 }],
-      }),
-    ).toThrow("Los dos lados deben sumar la misma cantidad de PAP");
+    expect(match.targetLines).toHaveLength(2);
+    expect(match.offeredLines).toEqual([]);
   });
 
   it("rejects a line whose units exceed the package's available stock, naming it", () => {
@@ -107,10 +115,9 @@ describe("createTradeProposal with carts (issue #162)", () => {
       store.createTradeProposal({
         requesterId: VERMUT,
         targetProducerId: QUESO,
-        offeredLines: [{ packageId: ROSSO, units: 6 }],
-        targetLines: [{ packageId: QUESO_A, units: 6 }],
+        targetLines: [{ packageId: TARGET_A, units: 6 }],
       }),
-    ).toThrow(new RegExp(`units 6`));
+    ).toThrow(/units 6/);
   });
 
   it("accounts for open reservations: stock minus reserved blocks the excess", () => {
@@ -118,29 +125,16 @@ describe("createTradeProposal with carts (issue #162)", () => {
     store.createTradeProposal({
       requesterId: VERMUT,
       targetProducerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 5 }],
-      targetLines: [{ packageId: QUESO_A, units: 5 }],
+      targetLines: [{ packageId: TARGET_A, units: 5 }],
     });
     // A second proposal asking one unit more than what is left is refused.
     expect(() =>
       store.createTradeProposal({
         requesterId: VERMUT,
         targetProducerId: QUESO,
-        offeredLines: [{ packageId: ROSSO, units: 1 }],
-        targetLines: [{ packageId: QUESO_A, units: 1 }],
+        targetLines: [{ packageId: TARGET_A, units: 1 }],
       }),
     ).toThrow(/available/i);
-  });
-
-  it("rejects an offered package that does not belong to the requester", () => {
-    expect(() =>
-      store.createTradeProposal({
-        requesterId: VERMUT,
-        targetProducerId: QUESO,
-        offeredLines: [{ packageId: QUESO_A, units: 1 }],
-        targetLines: [{ packageId: QUESO_A, units: 1 }],
-      }),
-    ).toThrow("Offered package must belong to the requesting producer");
   });
 
   it("rejects an unknown package id", () => {
@@ -148,249 +142,150 @@ describe("createTradeProposal with carts (issue #162)", () => {
       store.createTradeProposal({
         requesterId: VERMUT,
         targetProducerId: QUESO,
-        offeredLines: [{ packageId: ROSSO, units: 1 }],
         targetLines: [{ packageId: "does-not-exist", units: 1 }],
       }),
-    ).toThrow();
+    ).toThrow("Specified product packages not found in catalog");
   });
 });
 
-describe("counter-offer negotiation (issue #162 rules 7-9)", () => {
+describe("acceptTradeMatch with the offered cart (S2, S3, S5)", () => {
   let store: BarterStore;
-  const VERMUT = PRODUCER_IDS.VERMUT;
-  const QUESO = PRODUCER_IDS.QUESO;
-  const ROSSO = "direct-vermut-rosso-750";
-  const BLANCO = "direct-vermut-blanco-750";
-  const QUESO_A = "cat-2";
-  const QUESO_B = "cat-3";
 
   beforeEach(() => {
     store = createBarterStore({ broadcastEnabled: false });
-    for (const id of [ROSSO, BLANCO, QUESO_A, QUESO_B]) {
-      store.updatePackageStock(id, 10);
+    for (const id of [ROSSO, BLANCO, TARGET_A, TARGET_B]) {
+      store.updatePackageStock(id, 5);
     }
   });
 
-  function propose(offeredUnits: number, targetUnits: number) {
+  /** One request of `units` units of the target's first package. */
+  function proposeTarget(units: number) {
     return store.createTradeProposal({
       requesterId: VERMUT,
       targetProducerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: offeredUnits }],
-      targetLines: [{ packageId: QUESO_A, units: targetUnits }],
+      targetLines: [{ packageId: TARGET_A, units }],
     });
   }
 
-  it("lets the requester counter-offer too (rule 8: re-check returns to the other side)", () => {
-    const match = propose(3, 3);
-    const countered = store.counterOfferTradeMatch({
-      matchId: match.id,
-      producerId: VERMUT,
-      offeredLines: [{ packageId: ROSSO, units: 2 }],
-      targetLines: [{ packageId: QUESO_A, units: 2 }],
-    });
-    expect(countered.round).toBe(1);
-    expect(countered.totalPap).toBe(2);
-  });
+  it("refuses an unbalanced offer with the exact symmetry message and changes nothing (S2)", () => {
+    const match = proposeTarget(2);
+    const stockBefore = stockSnapshot(store);
 
-  it("accepts a lower counter-offer (2 ↔ 2 against 3 ↔ 3) and moves the total", () => {
-    const match = propose(3, 3);
-    const countered = store.counterOfferTradeMatch({
-      matchId: match.id,
-      producerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 2 }],
-      targetLines: [{ packageId: QUESO_A, units: 2 }],
-    });
-    expect(countered.totalPap).toBe(2);
-    expect(countered.round).toBe(1);
-    expect(countered.status).toBe("COUNTER_OFFERED");
-  });
-
-  it("accepts a higher counter-offer (4 ↔ 4) while stock holds both sides", () => {
-    const match = propose(3, 3);
-    const countered = store.counterOfferTradeMatch({
-      matchId: match.id,
-      producerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 4 }],
-      targetLines: [{ packageId: QUESO_A, units: 4 }],
-    });
-    expect(countered.totalPap).toBe(4);
-  });
-
-  it("rejects a higher counter-offer when the stock cannot cover it", () => {
-    store.updatePackageStock(QUESO_A, 3);
-    const match = propose(3, 3);
     expect(() =>
-      store.counterOfferTradeMatch({
+      store.acceptTradeMatch({
         matchId: match.id,
         producerId: QUESO,
-        offeredLines: [{ packageId: ROSSO, units: 4 }],
-        targetLines: [{ packageId: QUESO_A, units: 4 }],
-      }),
-    ).toThrow(/available 3/);
-  });
-
-  it("rejects an asymmetric counter-offer with the symmetry message", () => {
-    const match = propose(3, 3);
-    expect(() =>
-      store.counterOfferTradeMatch({
-        matchId: match.id,
-        producerId: QUESO,
-        offeredLines: [{ packageId: ROSSO, units: 2 }],
-        targetLines: [{ packageId: QUESO_A, units: 3 }],
+        offeredLines: [{ packageId: ROSSO, units: 1 }],
       }),
     ).toThrow("Los dos lados deben sumar la misma cantidad de PAP");
+
+    const after = store.getState().matches[0]!;
+    expect(after.status).toBe("PENDING");
+    expect(after.offeredLines).toEqual([]);
+    expect(stockSnapshot(store)).toEqual(stockBefore);
   });
 
-  it("keeps the current target side when the counter does not replace it and balances", () => {
-    const match = propose(3, 3);
-    const countered = store.counterOfferTradeMatch({
-      matchId: match.id,
-      producerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 3 }],
-    });
-    expect(countered.targetLines).toEqual(match.targetLines);
-    expect(countered.totalPap).toBe(3);
-  });
-
-  it("stops counter-offers at the round limit (rule 9)", () => {
-    const match = propose(1, 1);
-    let current = match;
-    // Alternate sides for MAX_COUNTER_ROUNDS rounds.
-    for (let i = 0; i < 50; i++) {
-      current = store.counterOfferTradeMatch({
-        matchId: match.id,
-        producerId: i % 2 === 0 ? QUESO : VERMUT,
-        offeredLines: [{ packageId: ROSSO, units: 1 }],
-        targetLines: [{ packageId: QUESO_A, units: 1 }],
-      });
-    }
-    expect(current.round).toBe(50);
-    expect(() =>
-      store.counterOfferTradeMatch({
-        matchId: match.id,
-        producerId: VERMUT,
-        offeredLines: [{ packageId: ROSSO, units: 1 }],
-        targetLines: [{ packageId: QUESO_A, units: 1 }],
-      }),
-    ).toThrow(/round limit reached \(50\)/);
-  });
-
-  it("releases the previous round's reservation when the counter replaces a cart (rule 11)", () => {
-    // Stock exactly 3: the 3↔3 proposal reserves all of it.
-    store.updatePackageStock(ROSSO, 3);
-    store.updatePackageStock(QUESO_A, 3);
-    const match = propose(3, 3);
-
-    // The counter to 2↔2 releases the 3-unit reservation: a new proposal for
-    // 2 units fits, because only one reservation per match is active.
-    const countered = store.counterOfferTradeMatch({
-      matchId: match.id,
-      producerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 2 }],
-      targetLines: [{ packageId: QUESO_A, units: 2 }],
-    });
-    expect(countered.totalPap).toBe(2);
-
-    const second = store.createTradeProposal({
-      requesterId: VERMUT,
-      targetProducerId: QUESO,
-      offeredLines: [{ packageId: BLANCO, units: 2 }],
-      targetLines: [{ packageId: QUESO_B, units: 2 }],
-    });
-    expect(second.totalPap).toBe(2);
-  });
-});
-
-describe("PR #163 review fixes", () => {
-  let store: BarterStore;
-
-  const VERMUT = PRODUCER_IDS.VERMUT;
-  const QUESO = PRODUCER_IDS.QUESO;
-  const ROSSO = "direct-vermut-rosso-750";
-  const BLANCO = "direct-vermut-blanco-750";
-  const QUESO_A = "cat-2";
-  const QUESO_B = "cat-3";
-
-  beforeEach(() => {
-    store = createBarterStore({ broadcastEnabled: false });
-    for (const id of [ROSSO, BLANCO, QUESO_A, QUESO_B]) {
-      store.updatePackageStock(id, 10);
-    }
-  });
-
-  it("persists the previous total on each counter (rule 8 re-check shows the delta)", () => {
+  it("accepts a mixed offered cart that balances the request (3 PAP ↔ 3 PAP)", () => {
     const match = store.createTradeProposal({
       requesterId: VERMUT,
       targetProducerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 3 }],
-      targetLines: [{ packageId: QUESO_A, units: 3 }],
+      targetLines: [
+        { packageId: TARGET_A, units: 2 },
+        { packageId: TARGET_B, units: 1 },
+      ],
     });
-    const countered = store.counterOfferTradeMatch({
+
+    const accepted = store.acceptTradeMatch({
       matchId: match.id,
       producerId: QUESO,
-      offeredLines: [{ packageId: ROSSO, units: 2 }],
-      targetLines: [{ packageId: QUESO_A, units: 2 }],
+      offeredLines: [
+        { packageId: ROSSO, units: 2 },
+        { packageId: BLANCO, units: 1 },
+      ],
     });
-    expect(countered.totalPap).toBe(2);
-    expect(countered.counterOfferHistory?.previousTotalPap).toBe(3);
-  });
-});
 
-describe("PR #163 negotiation-turn and candidates fixes", () => {
-  const VERMUT = PRODUCER_IDS.VERMUT;
-  const QUESO = PRODUCER_IDS.QUESO;
-  const ROSSO = "direct-vermut-rosso-750";
-  const QUESO_A = "cat-2";
-
-  it("tracks whose turn it is: round parity decides who answers (rule 8)", () => {
-    // Even round (0, 2, …): the proposal was made by the requester, so the
-    // target answers. Odd round: the target made the counter, the requester
-    // answers. The action selector must follow the round, not the status.
-    const pending = getMatchActionAvailability(
-      "COUNTER_OFFERED",
-      "target",
-      true,
-      0,
-    );
-    expect(pending.canAccept).toBe(true);
-    const pendingReq = getMatchActionAvailability(
-      "COUNTER_OFFERED",
-      "requester",
-      true,
-      0,
-    );
-    expect(pendingReq.canAccept).toBe(false);
-
-    const afterTargetCounter = getMatchActionAvailability(
-      "COUNTER_OFFERED",
-      "requester",
-      true,
-      1,
-    );
-    expect(afterTargetCounter.canAccept).toBe(true);
-    const targetWaits = getMatchActionAvailability(
-      "COUNTER_OFFERED",
-      "target",
-      true,
-      1,
-    );
-    expect(targetWaits.canAccept).toBe(false);
+    expect(accepted.status).toBe("WAITING_DELIVERY");
+    expect(accepted.totalPap).toBe(3);
+    expect(accepted.offeredLines).toEqual([
+      { packageId: ROSSO, units: 2 },
+      { packageId: BLANCO, units: 1 },
+    ]);
+    // Every line of both carts consumed its units.
+    expect(stockOf(store, ROSSO)).toBe(3);
+    expect(stockOf(store, BLANCO)).toBe(4);
+    expect(stockOf(store, TARGET_A)).toBe(3);
+    expect(stockOf(store, TARGET_B)).toBe(4);
   });
 
-  it("counter candidates: 1-PAP packages qualify regardless of the trade total", () => {
-    const packages = [
-      { id: "a", producerId: VERMUT, papValue: 1, stockUnits: 3, title: "A" },
-      { id: "b", producerId: VERMUT, papValue: 1, stockUnits: 2, title: "B" },
-    ] as unknown as Parameters<typeof getCounterOfferCandidates>[0];
-    const match = {
-      requesterId: VERMUT,
-      offeredLines: [{ packageId: "a", units: 3 }],
-      totalPap: 3,
-    };
-    const candidates = getCounterOfferCandidates(packages, match);
-    // Both 1-PAP packages qualify for a multi-PAP trade; the currently
-    // offered one is excluded unless it is the only choice (quantity-only
-    // counter must stay possible).
-    expect(candidates.map((p) => p.id)).toContain("b");
+  it("refuses an offer made of the target producer's own packages (S3)", () => {
+    const match = proposeTarget(1);
+    const stockBefore = stockSnapshot(store);
+
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: QUESO,
+        offeredLines: [{ packageId: TARGET_B, units: 1 }],
+      }),
+    ).toThrow("Offered package must belong to the requesting producer");
+
+    expect(store.getState().matches[0]?.status).toBe("PENDING");
+    expect(stockSnapshot(store)).toEqual(stockBefore);
+  });
+
+  it("refuses an offer made of a third producer's packages (S3)", () => {
+    const match = proposeTarget(1);
+    const stockBefore = stockSnapshot(store);
+
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: QUESO,
+        offeredLines: [{ packageId: THIRD_PARTY.id, units: 1 }],
+      }),
+    ).toThrow("Offered package must belong to the requesting producer");
+
+    expect(store.getState().matches[0]?.status).toBe("PENDING");
+    expect(stockSnapshot(store)).toEqual(stockBefore);
+  });
+
+  it("names the requester's available units when its stock no longer covers the chosen cart (S5)", () => {
+    const match = proposeTarget(2);
+    // Nothing was reserved when the proposal was made, so the requester's stock
+    // can be gone by the time the target answers.
+    store.updatePackageStock(ROSSO, 1);
+    const stockBefore = stockSnapshot(store);
+
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: QUESO,
+        offeredLines: [{ packageId: ROSSO, units: 2 }],
+      }),
+    ).toThrow(
+      `Insufficient stock for ${ROSSO}: requested units 2, available 1`,
+    );
+
+    expect(store.getState().matches[0]?.status).toBe("PENDING");
+    expect(stockSnapshot(store)).toEqual(stockBefore);
+  });
+
+  it("refuses to accept when the target's stock fell below the request", () => {
+    const match = proposeTarget(2);
+    store.updatePackageStock(TARGET_A, 1);
+    const stockBefore = stockSnapshot(store);
+
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: QUESO,
+        offeredLines: [{ packageId: ROSSO, units: 2 }],
+      }),
+    ).toThrow(
+      `Insufficient stock to accept trade: ${TARGET_A} needs 2 units, available 1`,
+    );
+
+    expect(store.getState().matches[0]?.status).toBe("PENDING");
+    expect(stockSnapshot(store)).toEqual(stockBefore);
   });
 });

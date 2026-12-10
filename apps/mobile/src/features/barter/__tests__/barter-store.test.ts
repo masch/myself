@@ -9,11 +9,15 @@ import {
   resolveProducerId,
   SEED_PRODUCERS,
   SEED_PACKAGES,
-  primaryOfferedPackageId,
-  primaryTargetPackageId,
 } from "../barter-store";
 import { FIXTURE_PACKAGES } from "./fixture-packages";
 import { calculateDistanceKm } from "../geo-utils";
+
+/** One fixture package per side, so a test never indexes into the list. */
+const VERMUT_PACK = "pkg-fixture-vermut-pack4";
+const VERMUT_MIEL = "pkg-fixture-vermut-miel";
+const QUESO_GOUDA = "pkg-fixture-queso-gouda";
+const QUESO_PROVOLETA = "pkg-fixture-queso-provoleta";
 
 describe("Barter Store & Concurrency Engine", () => {
   let store: ReturnType<typeof createBarterStore>;
@@ -70,70 +74,96 @@ describe("Barter Store & Concurrency Engine", () => {
     expect(distanceKm).toBeLessThan(1000);
   });
 
-  it("creates a trade proposal in PENDING status without locking stock", () => {
-    const initialPkgVermut = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-pack4")!;
-    const initialStock = initialPkgVermut.stockUnits;
+  it("creates a one-sided proposal that reserves only the target's stock (S1)", () => {
+    const requesterStockBefore = stockOf(store, VERMUT_PACK);
+    const goudaStockBefore = stockOf(store, QUESO_GOUDA);
+    const provoletaStockBefore = stockOf(store, QUESO_PROVOLETA);
 
     const match = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [
+        { packageId: QUESO_GOUDA, units: 2 },
+        { packageId: QUESO_PROVOLETA, units: 1 },
+      ],
       papConfigArs: 50000,
       ttlHours: 48,
     });
 
     expect(match.status).toBe("PENDING");
-    expect(match.totalPap).toBe(1);
+    // The requester names only what it wants: the offered side does not exist
+    // yet, and `totalPap` is that request.
+    expect(match.offeredLines).toEqual([]);
+    expect(match.targetLines).toHaveLength(2);
+    expect(match.totalPap).toBe(3);
+    expect(match.acceptedAt).toBeUndefined();
 
-    // Stock MUST NOT be deducted in PENDING
-    const afterPkgVermut = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-pack4")!;
-    expect(afterPkgVermut.stockUnits).toBe(initialStock);
+    // Proposing deducts nothing: the truth is the stock at accept (S5).
+    expect(stockOf(store, VERMUT_PACK)).toBe(requesterStockBefore);
+    expect(stockOf(store, QUESO_GOUDA)).toBe(goudaStockBefore);
+
+    // The target's units are reserved while it answers...
+    expect(store.availableUnits(QUESO_GOUDA)).toBe(goudaStockBefore - 2);
+    expect(store.availableUnits(QUESO_PROVOLETA)).toBe(
+      provoletaStockBefore - 1,
+    );
+    // ...and none of the requester's own units are (S5).
+    expect(store.availableUnits(VERMUT_PACK)).toBe(requesterStockBefore);
   });
 
-  it("accepts a trade match, deducts stock for both producers, and enters WAITING_DELIVERY", () => {
+  it("accepts with the offered cart the target builds and consumes both sides (S4, S5, S9)", () => {
     const match = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 2 }],
     });
 
-    const vermutStockBefore = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-pack4")!.stockUnits;
-    const quesoStockBefore = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-queso-gouda")!.stockUnits;
+    const packStockBefore = stockOf(store, VERMUT_PACK);
+    const mielStockBefore = stockOf(store, VERMUT_MIEL);
+    const goudaStockBefore = stockOf(store, QUESO_GOUDA);
 
-    const updatedMatch = store.acceptTradeMatch(match.id);
-    expect(updatedMatch.status).toBe("WAITING_DELIVERY");
+    const accepted = store.acceptTradeMatch({
+      matchId: match.id,
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [
+        { packageId: VERMUT_PACK, units: 1 },
+        { packageId: VERMUT_MIEL, units: 1 },
+      ],
+    });
 
-    const vermutStockAfter = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-pack4")!.stockUnits;
-    const quesoStockAfter = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-queso-gouda")!.stockUnits;
+    expect(accepted.status).toBe("WAITING_DELIVERY");
+    // The accepted cart is the match's offered side: one fact, not a copy.
+    expect(accepted.offeredLines).toEqual([
+      { packageId: VERMUT_PACK, units: 1 },
+      { packageId: VERMUT_MIEL, units: 1 },
+    ]);
+    expect(accepted.targetLines).toEqual(match.targetLines);
+    expect(accepted.totalPap).toBe(2);
+    expect(typeof accepted.acceptedAt).toBe("string");
+    expect(Number.isNaN(Date.parse(accepted.acceptedAt ?? ""))).toBe(false);
+    expect(accepted.acceptedAt).toBe(accepted.updatedAt);
+    // What acceptance consumed travels with the trade, so a rollback restores
+    // exactly these units.
+    expect(accepted.consumedUnits).toEqual({
+      [VERMUT_PACK]: 1,
+      [VERMUT_MIEL]: 1,
+      [QUESO_GOUDA]: 2,
+    });
 
-    expect(vermutStockAfter).toBe(vermutStockBefore - 1);
-    expect(quesoStockAfter).toBe(quesoStockBefore - 1);
+    expect(stockOf(store, VERMUT_PACK)).toBe(packStockBefore - 1);
+    expect(stockOf(store, VERMUT_MIEL)).toBe(mielStockBefore - 1);
+    expect(stockOf(store, QUESO_GOUDA)).toBe(goudaStockBefore - 2);
   });
 
   it("rejects a proposal that would oversell a package already reserved by an open proposal", () => {
     // Set stock of queso to exactly 1
-    store.updatePackageStock("pkg-fixture-queso-gouda", 1);
+    store.updatePackageStock(QUESO_GOUDA, 1);
 
     // Producer A reserves the only unit of Queso Gouda.
     store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     });
 
     // A second competing proposal cannot reserve the same unit: the sum of
@@ -142,36 +172,37 @@ describe("Barter Store & Concurrency Engine", () => {
       store.createTradeProposal({
         requesterId: PRODUCER_IDS.VERMUT,
         targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
-        targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+        targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
       }),
     ).toThrow(/available 0/);
   });
 
   it("cascades cancellation (CANCELLED_INSUFFICIENT_STOCK) to a live match the accepted trade starves", () => {
     // Two units of stock: both proposals fit side by side, each reserving one.
-    store.updatePackageStock("pkg-fixture-queso-gouda", 2);
+    store.updatePackageStock(QUESO_GOUDA, 2);
 
     const match1 = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     });
 
     const match2 = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     });
 
     // The operator edits the stock down to 1: two live reservations now
     // compete for one unit. The physical stock is the truth at accept — the
     // accepted trade consumes the unit and the cascade cancels the starved
     // competitor.
-    store.updatePackageStock("pkg-fixture-queso-gouda", 1);
-    store.acceptTradeMatch(match1.id);
+    store.updatePackageStock(QUESO_GOUDA, 1);
+    store.acceptTradeMatch({
+      matchId: match1.id,
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+    });
 
     const matches = store.getState().matches;
     expect(matches.find((m) => m.id === match1.id)!.status).toBe(
@@ -190,11 +221,11 @@ describe("Barter Store & Concurrency Engine", () => {
       id,
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      // A live proposal carries the requested side only (S1).
+      offeredLines: [],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
       papSnapshotArs: 50000,
       totalPap: 1,
-      round: 0,
       status: "PENDING",
       deliveryConfirmation: {
         confirmedByRequester: false,
@@ -213,8 +244,12 @@ describe("Barter Store & Concurrency Engine", () => {
     });
 
     // One unit of the shared target package: consuming it starves match-b.
-    overlapStore.updatePackageStock("pkg-fixture-queso-gouda", 1);
-    overlapStore.acceptTradeMatch("match-a");
+    overlapStore.updatePackageStock(QUESO_GOUDA, 1);
+    overlapStore.acceptTradeMatch({
+      matchId: "match-a",
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+    });
 
     const matches = overlapStore.getState().matches;
     expect(matches.find((m) => m.id === "match-a")!.status).toBe(
@@ -225,49 +260,71 @@ describe("Barter Store & Concurrency Engine", () => {
     );
   });
 
-  it("handles single-round counter-offer and transfers turn to requester", () => {
+  it("lets only the requester withdraw, releasing the target's stock at once (S7)", () => {
+    const goudaStockBefore = stockOf(store, QUESO_GOUDA);
     const match = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     });
+    expect(store.availableUnits(QUESO_GOUDA)).toBe(goudaStockBefore - 1);
 
-    // Target producer counters proposing miel instead of vermut
-    const countered = store.counterOfferTradeMatch({
-      matchId: match.id,
-      producerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
-    });
+    // The target answers the request; it does not retract it.
+    expect(() =>
+      store.withdrawTradeProposal(match.id, PRODUCER_IDS.QUESO),
+    ).toThrow("Only the requesting producer can withdraw this proposal");
 
-    expect(countered.status).toBe("COUNTER_OFFERED");
-    expect(primaryOfferedPackageId(countered)).toBe("pkg-fixture-vermut-miel");
-    expect(countered.counterOfferHistory?.previousOfferedPackageId).toBe(
-      "pkg-fixture-vermut-pack4",
+    expect(store.getState().matches[0]?.status).toBe("PENDING");
+    expect(store.availableUnits(QUESO_GOUDA)).toBe(goudaStockBefore - 1);
+
+    const withdrawn = store.withdrawTradeProposal(
+      match.id,
+      PRODUCER_IDS.VERMUT,
     );
 
-    // Requester accepts the counter-offer
-    const accepted = store.acceptTradeMatch(match.id);
-    expect(accepted.status).toBe("WAITING_DELIVERY");
-
-    // Stock of honey should be decremented, not vermut
-    const mielStock = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-miel")!.stockUnits;
-    expect(mielStock).toBe(
-      FIXTURE_PACKAGES.find((p) => p.id === "pkg-fixture-vermut-miel")!
-        .stockUnits - 1,
+    expect(withdrawn.status).toBe("CANCELLED_BY_REQUESTER");
+    expect(typeof withdrawn.updatedAt).toBe("string");
+    // Withdrawal releases the reservation without waiting for the TTL, and
+    // nothing was consumed: the requester never reserved its own side.
+    expect(store.availableUnits(QUESO_GOUDA)).toBe(goudaStockBefore);
+    expect(stockOf(store, QUESO_GOUDA)).toBe(goudaStockBefore);
+    expect(stockOf(store, VERMUT_PACK)).toBe(
+      FIXTURE_PACKAGES.find((pkg) => pkg.id === VERMUT_PACK)!.stockUnits,
     );
+  });
+
+  it("refuses to accept a rejected match afterwards (S6)", () => {
+    const match = store.createTradeProposal({
+      requesterId: PRODUCER_IDS.VERMUT,
+      targetProducerId: PRODUCER_IDS.QUESO,
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
+    });
+    store.rejectTradeMatch(match.id, PRODUCER_IDS.QUESO);
+    const packagesBefore = store.getState().packages;
+
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: PRODUCER_IDS.QUESO,
+        offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+      }),
+    ).toThrow("Invalid transition from REJECTED to ACCEPTED");
+
+    expect(store.getState().matches[0]?.status).toBe("REJECTED");
+    expect(store.getState().packages).toEqual(packagesBefore);
   });
 
   it("completes trade only when both producers confirm delivery (double handshake)", () => {
     const match = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     });
-    store.acceptTradeMatch(match.id);
+    store.acceptTradeMatch({
+      matchId: match.id,
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+    });
 
     // Requester confirms
     const step1 = store.confirmDelivery(match.id, PRODUCER_IDS.VERMUT);
@@ -282,36 +339,28 @@ describe("Barter Store & Concurrency Engine", () => {
   });
 
   it("rolls back stock when trade is cancelled prior to physical completion", () => {
-    const vermutStockInitial = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-pack4")!.stockUnits;
-    const quesoStockInitial = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-queso-gouda")!.stockUnits;
+    const vermutStockInitial = stockOf(store, VERMUT_PACK);
+    const quesoStockInitial = stockOf(store, QUESO_GOUDA);
 
     const match = store.createTradeProposal({
       requesterId: PRODUCER_IDS.VERMUT,
       targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+      targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     });
 
-    store.acceptTradeMatch(match.id);
+    store.acceptTradeMatch({
+      matchId: match.id,
+      producerId: PRODUCER_IDS.QUESO,
+      offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+    });
 
     // One producer cancels while in WAITING_DELIVERY
     const cancelled = store.cancelTradeMatch(match.id, PRODUCER_IDS.VERMUT);
     expect(cancelled.status).toBe("CANCELLED_BY_PRODUCER");
 
     // Stock must be restored to initial values
-    const vermutStockRestored = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-vermut-pack4")!.stockUnits;
-    const quesoStockRestored = store
-      .getState()
-      .packages.find((p) => p.id === "pkg-fixture-queso-gouda")!.stockUnits;
-
-    expect(vermutStockRestored).toBe(vermutStockInitial);
-    expect(quesoStockRestored).toBe(quesoStockInitial);
+    expect(stockOf(store, VERMUT_PACK)).toBe(vermutStockInitial);
+    expect(stockOf(store, QUESO_GOUDA)).toBe(quesoStockInitial);
   });
 });
 
@@ -396,8 +445,7 @@ describe("Renamed producer ids (migration)", () => {
       ...store.createTradeProposal({
         requesterId: PRODUCER_IDS.VERMUT,
         targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: FIXTURE_PACKAGES[0].id, units: 1 }],
-        targetLines: [{ packageId: FIXTURE_PACKAGES[2].id, units: 1 }],
+        targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
       }),
       requesterId: "prod-vermut",
       targetProducerId: "prod-queso",
@@ -463,3 +511,12 @@ describe("Default identity resolution", () => {
     expect(store.getState().activeProducerId).toBe(withoutVermut[0].id);
   });
 });
+
+/** Declared stock of one package in a store. */
+function stockOf(
+  store: ReturnType<typeof createBarterStore>,
+  packageId: string,
+): number {
+  return store.getState().packages.find((pkg) => pkg.id === packageId)!
+    .stockUnits;
+}

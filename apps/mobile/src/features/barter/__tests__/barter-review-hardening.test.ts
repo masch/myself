@@ -13,11 +13,9 @@ import {
   SEED_PACKAGES,
   SEED_PRODUCERS,
   primaryOfferedPackageId,
-  primaryTargetPackageId,
 } from "../barter-store";
 import { installFakeWindow, restoreFakeWindow } from "./fake-window";
 import { FIXTURE_PACKAGES } from "./fixture-packages";
-import { getCounterOfferCandidates } from "../inbox-utils";
 
 /**
  * Review-hardening guards for the barter store: actor/ownership, the 1:1 PAP
@@ -30,6 +28,11 @@ import { getCounterOfferCandidates } from "../inbox-utils";
 
 /** A printed producer that is not a party to any match built here. */
 const OUTSIDER_ID = "granja-nova";
+
+const VERMUT_PACK = "pkg-fixture-vermut-pack4";
+const VERMUT_MIEL = "pkg-fixture-vermut-miel";
+const QUESO_GOUDA = "pkg-fixture-queso-gouda";
+const QUESO_PROVOLETA = "pkg-fixture-queso-provoleta";
 
 let storage: Map<string, string>;
 let writes: number;
@@ -88,6 +91,24 @@ function seedStore() {
   return { store, peer };
 }
 
+/** One proposal of one target unit, made by Vermut Sabado. */
+function propose(store: ReturnType<typeof createBarterStore>) {
+  return store.createTradeProposal({
+    requesterId: PRODUCER_IDS.VERMUT,
+    targetProducerId: PRODUCER_IDS.QUESO,
+    targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
+  });
+}
+
+/** The accept the target of `propose` would send. */
+function accept(store: ReturnType<typeof createBarterStore>, matchId: string) {
+  return store.acceptTradeMatch({
+    matchId,
+    producerId: PRODUCER_IDS.QUESO,
+    offeredLines: [{ packageId: VERMUT_PACK, units: 1 }],
+  });
+}
+
 function stockOf(
   store: ReturnType<typeof createBarterStore>,
   packageId: string,
@@ -110,11 +131,11 @@ function buildMatch(overrides: Partial<TradeMatch> = {}): TradeMatch {
     id: "match-hardening",
     requesterId: PRODUCER_IDS.VERMUT,
     targetProducerId: PRODUCER_IDS.QUESO,
-    offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-    targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+    // A live proposal carries the requested side only (S1).
+    offeredLines: [],
+    targetLines: [{ packageId: QUESO_GOUDA, units: 1 }],
     papSnapshotArs: 50000,
     totalPap: 1,
-    round: 0,
     status: "PENDING",
     deliveryConfirmation: {
       confirmedByRequester: false,
@@ -128,26 +149,24 @@ function buildMatch(overrides: Partial<TradeMatch> = {}): TradeMatch {
 }
 
 describe("Barter store: actor & ownership guards", () => {
-  it("rejects a proposal whose offered package belongs to another producer", () => {
+  it("rejects an accept whose offered package belongs to another producer", () => {
     const { store, peer } = seedStore();
+    const match = propose(store);
     writes = 0;
+    const broadcastsBefore = peer.posted.length;
 
+    // 1 PAP against 1 PAP balances, so only the ownership rule can refuse it.
     expect(() =>
-      store.createTradeProposal({
-        requesterId: PRODUCER_IDS.VERMUT,
-        targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-        targetLines: [{ packageId: "pkg-fixture-queso-provoleta", units: 1 }],
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: PRODUCER_IDS.QUESO,
+        offeredLines: [{ packageId: QUESO_PROVOLETA, units: 1 }],
       }),
     ).toThrow("Offered package must belong to the requesting producer");
 
-    expect(store.getState().matches).toEqual([]);
-    expect(store.getState().packages).toEqual([
-      ...FIXTURE_PACKAGES,
-      ...SEED_PACKAGES,
-    ]);
+    expect(store.getState().matches[0]).toEqual(match);
     expect(writes).toBe(0);
-    expect(peer.posted).toHaveLength(0);
+    expect(peer.posted.length).toBe(broadcastsBefore);
   });
 
   it("rejects a proposal whose target package belongs to another producer", () => {
@@ -158,8 +177,7 @@ describe("Barter store: actor & ownership guards", () => {
       store.createTradeProposal({
         requesterId: PRODUCER_IDS.VERMUT,
         targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-        targetLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
+        targetLines: [{ packageId: VERMUT_MIEL, units: 1 }],
       }),
     ).toThrow("Target package must belong to the target producer");
 
@@ -176,8 +194,7 @@ describe("Barter store: actor & ownership guards", () => {
       store.createTradeProposal({
         requesterId: PRODUCER_IDS.VERMUT,
         targetProducerId: PRODUCER_IDS.VERMUT,
-        offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-        targetLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
+        targetLines: [{ packageId: VERMUT_MIEL, units: 1 }],
       }),
     ).toThrow("A producer cannot trade with itself");
 
@@ -186,48 +203,15 @@ describe("Barter store: actor & ownership guards", () => {
     expect(peer.posted).toHaveLength(0);
   });
 
-  it("rejects a counter-offer from a producer that is not party to the trade", () => {
+  it("rejects a withdrawal from a producer that is not the requester", () => {
     const { store, peer } = seedStore();
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
+    const match = propose(store);
     writes = 0;
     const broadcastsBefore = peer.posted.length;
 
-    expect(() =>
-      store.counterOfferTradeMatch({
-        matchId: match.id,
-        producerId: OUTSIDER_ID,
-        offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
-      }),
-    ).toThrow("Producer not party to this trade");
-
-    expect(store.getState().matches[0]).toEqual(match);
-    expect(writes).toBe(0);
-    expect(peer.posted.length).toBe(broadcastsBefore);
-  });
-
-  it("rejects a counter-offer that swaps in a package from the target's own catalog", () => {
-    const { store, peer } = seedStore();
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
-    writes = 0;
-    const broadcastsBefore = peer.posted.length;
-
-    expect(() =>
-      store.counterOfferTradeMatch({
-        matchId: match.id,
-        producerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "pkg-fixture-queso-provoleta", units: 1 }],
-      }),
-    ).toThrow("Offered package must belong to the requesting producer");
+    expect(() => store.withdrawTradeProposal(match.id, OUTSIDER_ID)).toThrow(
+      "Only the requesting producer can withdraw this proposal",
+    );
 
     expect(store.getState().matches[0]).toEqual(match);
     expect(writes).toBe(0);
@@ -236,13 +220,8 @@ describe("Barter store: actor & ownership guards", () => {
 
   it("rejects a cancellation from a producer that is not party to the trade", () => {
     const { store, peer } = seedStore();
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
-    store.acceptTradeMatch(match.id);
+    const match = propose(store);
+    accept(store, match.id);
     const accepted = store.getState().matches[0];
     const stockAfterAccept = store
       .getState()
@@ -258,7 +237,7 @@ describe("Barter store: actor & ownership guards", () => {
     expect(store.getState().packages.map((pkg) => pkg.stockUnits)).toEqual(
       stockAfterAccept,
     );
-    expect(stockOf(store, "pkg-fixture-vermut-pack4")).toBe(
+    expect(stockOf(store, VERMUT_PACK)).toBe(
       FIXTURE_PACKAGES[0].stockUnits - 1,
     );
     expect(writes).toBe(0);
@@ -267,12 +246,7 @@ describe("Barter store: actor & ownership guards", () => {
 
   it("rejects a rejection from a producer that is not party to the trade", () => {
     const { store, peer } = seedStore();
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
+    const match = propose(store);
     const pending = store.getState().matches[0];
     writes = 0;
     const broadcastsBefore = peer.posted.length;
@@ -294,12 +268,7 @@ describe("Barter store: actor & ownership guards", () => {
     const { store } = seedStore();
 
     // The requester rejects the proposal it sent...
-    const asRequester = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
+    const asRequester = propose(store);
     // ...and the target rejects the one it received. The store guard is
     // party-only: it is broader than the inbox's role/status matrix in
     // `inbox-utils`, which only offers the action on the party's turn, so the
@@ -307,8 +276,7 @@ describe("Barter store: actor & ownership guards", () => {
     const asTarget = store.createTradeProposal({
       requesterId: PRODUCER_IDS.QUESO,
       targetProducerId: PRODUCER_IDS.VERMUT,
-      offeredLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
+      targetLines: [{ packageId: VERMUT_PACK, units: 1 }],
     });
 
     expect(
@@ -321,7 +289,7 @@ describe("Barter store: actor & ownership guards", () => {
 });
 
 describe("Barter store: the 1:1 PAP rule", () => {
-  it("rejects a proposal whose two packages have different PAP values", () => {
+  it("rejects a requested package that is not worth exactly 1 PAP", () => {
     const store = createBarterStore({
       initialProducers: SEED_PRODUCERS,
       initialPackages: [...FIXTURE_PACKAGES, ...SEED_PACKAGES, TWO_PAP_PACKAGE],
@@ -331,10 +299,9 @@ describe("Barter store: the 1:1 PAP rule", () => {
 
     expect(() =>
       store.createTradeProposal({
-        requesterId: PRODUCER_IDS.VERMUT,
-        targetProducerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: TWO_PAP_PACKAGE.id, units: 1 }],
-        targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
+        requesterId: PRODUCER_IDS.QUESO,
+        targetProducerId: PRODUCER_IDS.VERMUT,
+        targetLines: [{ packageId: TWO_PAP_PACKAGE.id, units: 1 }],
       }),
     ).toThrow(
       `Trade packages must be priced at exactly 1 PAP: ${TWO_PAP_PACKAGE.id} carries 2 PAP`,
@@ -344,22 +311,17 @@ describe("Barter store: the 1:1 PAP rule", () => {
     expect(writes).toBe(0);
   });
 
-  it("rejects a counter-offer whose package has a different PAP value than the trade", () => {
+  it("rejects an offered package that is not worth exactly 1 PAP", () => {
     const store = createBarterStore({
       initialProducers: SEED_PRODUCERS,
       initialPackages: [...FIXTURE_PACKAGES, ...SEED_PACKAGES, TWO_PAP_PACKAGE],
       broadcastEnabled: false,
     });
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
+    const match = propose(store);
     writes = 0;
 
     expect(() =>
-      store.counterOfferTradeMatch({
+      store.acceptTradeMatch({
         matchId: match.id,
         producerId: PRODUCER_IDS.QUESO,
         offeredLines: [{ packageId: TWO_PAP_PACKAGE.id, units: 1 }],
@@ -393,12 +355,11 @@ describe("Barter store: TTL on the transition", () => {
     writes = 0;
     const message = `Trade proposal expired at ${expired.expiresAt}`;
 
-    expect(() => store.acceptTradeMatch(expired.id)).toThrow(message);
     expect(() =>
-      store.counterOfferTradeMatch({
+      store.acceptTradeMatch({
         matchId: expired.id,
         producerId: PRODUCER_IDS.QUESO,
-        offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
+        offeredLines: [{ packageId: VERMUT_MIEL, units: 1 }],
       }),
     ).toThrow(message);
     expect(() =>
@@ -417,70 +378,58 @@ describe("Barter store: TTL on the transition", () => {
 describe("Barter store: existing behaviour preserved", () => {
   it("still accepts a fresh proposal and lets a party cancel it with a stock rollback", () => {
     const { store, peer } = seedStore();
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
+    const match = propose(store);
 
-    const accepted = store.acceptTradeMatch(match.id);
+    const accepted = accept(store, match.id);
     expect(accepted.status).toBe("WAITING_DELIVERY");
-    expect(stockOf(store, "pkg-fixture-vermut-pack4")).toBe(
+    expect(stockOf(store, VERMUT_PACK)).toBe(
       FIXTURE_PACKAGES[0].stockUnits - 1,
     );
 
     const cancelled = store.cancelTradeMatch(match.id, PRODUCER_IDS.QUESO);
     expect(cancelled.status).toBe("CANCELLED_BY_PRODUCER");
-    expect(stockOf(store, "pkg-fixture-vermut-pack4")).toBe(
-      FIXTURE_PACKAGES[0].stockUnits,
-    );
+    expect(stockOf(store, VERMUT_PACK)).toBe(FIXTURE_PACKAGES[0].stockUnits);
     expect(writes).toBeGreaterThan(0);
     expect(peer.posted.length).toBeGreaterThan(0);
   });
 
-  it("still counters with a package from the requester's own catalog", () => {
+  it("still accepts an offer built from the requester's own catalog", () => {
     const { store } = seedStore();
-    const match = store.createTradeProposal({
-      requesterId: PRODUCER_IDS.VERMUT,
-      targetProducerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-      targetLines: [{ packageId: "pkg-fixture-queso-gouda", units: 1 }],
-    });
+    const match = propose(store);
 
-    const countered = store.counterOfferTradeMatch({
+    const accepted = store.acceptTradeMatch({
       matchId: match.id,
       producerId: PRODUCER_IDS.QUESO,
-      offeredLines: [{ packageId: "pkg-fixture-vermut-miel", units: 1 }],
+      offeredLines: [{ packageId: VERMUT_MIEL, units: 1 }],
     });
 
-    expect(countered.status).toBe("COUNTER_OFFERED");
-    expect(primaryOfferedPackageId(countered)).toBe("pkg-fixture-vermut-miel");
+    expect(accepted.status).toBe("WAITING_DELIVERY");
+    expect(primaryOfferedPackageId(accepted)).toBe(VERMUT_MIEL);
+    expect(stockOf(store, VERMUT_MIEL)).toBe(
+      FIXTURE_PACKAGES[1].stockUnits - 1,
+    );
   });
 });
 
-describe("Counter-offer candidates: only 1:1 PAP options are offered", () => {
-  it("excludes a requester package whose PAP value differs from the trade", () => {
-    const packages: ProductPackage[] = [
-      ...FIXTURE_PACKAGES,
-      ...SEED_PACKAGES,
-      TWO_PAP_PACKAGE,
-    ];
-    const match: Pick<TradeMatch, "requesterId" | "offeredLines" | "totalPap"> =
-      {
-        requesterId: PRODUCER_IDS.VERMUT,
-        offeredLines: [{ packageId: "pkg-fixture-vermut-pack4", units: 1 }],
-        totalPap: 1,
-      };
+describe("The accept payload is validated, never trusted (S10)", () => {
+  it("refuses a fractional cart before it can consume half units", () => {
+    const { store } = seedStore();
+    const match = propose(store);
+    const offeredStock = stockOf(store, VERMUT_PACK);
 
-    const candidates = getCounterOfferCandidates(packages, match);
+    expect(() =>
+      store.acceptTradeMatch({
+        matchId: match.id,
+        producerId: PRODUCER_IDS.QUESO,
+        offeredLines: [{ packageId: VERMUT_PACK, units: 1.5 }],
+      }),
+    ).toThrow(/whole PAP units/);
 
-    expect(candidates.map((pkg) => pkg.id)).toContain(
-      "pkg-fixture-vermut-miel",
-    );
-    expect(candidates.some((pkg) => pkg.id === TWO_PAP_PACKAGE.id)).toBe(false);
-    expect(candidates.every((pkg) => pkg.papValue === match.totalPap)).toBe(
-      true,
-    );
+    // Nothing moved and the proposal is still answerable: a fractional line
+    // used to leave stock at half units and a match that no longer parsed.
+    expect(stockOf(store, VERMUT_PACK)).toBe(offeredStock);
+    expect(
+      store.getState().matches.find((m) => m.id === match.id)!.status,
+    ).toBe("PENDING");
   });
 });

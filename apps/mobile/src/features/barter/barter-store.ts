@@ -1,12 +1,11 @@
 import {
   assertValidTransition,
   DEFAULT_PAP_VALUE_ARS,
-  MAX_COUNTER_ROUNDS,
   PROPOSAL_TTL_MS,
   productPackageSchema,
   requiresStockRollback,
   tradeMatchSchema,
-  type CounterOfferInput,
+  type AcceptTradeInput,
   type Producer,
   type ProductionType,
   type ProductPackage,
@@ -151,13 +150,6 @@ const STORAGE_KEY = "p2p_barter_poc_state_v1";
 const BROADCAST_CHANNEL_NAME = "p2p_barter_sync_channel";
 
 /**
- * Rule 9: the maximum counter-offer rounds a match may carry. The app-level
- * constant is the single source; a test may inject a store against a different
- * seed, never a different limit.
- */
-export const maxCounterRounds = MAX_COUNTER_ROUNDS;
-
-/**
  * Units of `packageId` the open proposals reserve, minus this match's own —
  * exported for the modals' steppers and submit gates (PR #163 review): the
  * UI must show the same availability the store enforces at submission.
@@ -170,8 +162,12 @@ export function openReservationUnitsFor(
   return openReservationUnits(matches, packageId, excludeMatchId);
 }
 
-/** The live statuses whose lines hold an open stock reservation (rule 11). */
-const LIVE_STATUSES: TradeMatch["status"][] = ["PENDING", "COUNTER_OFFERED"];
+/**
+ * The live status whose lines hold an open stock reservation. Only an
+ * unanswered proposal reserves anything: the requester never reserved its own
+ * side, and an accepted or closed match has already moved its stock.
+ */
+const LIVE_STATUSES: TradeMatch["status"][] = ["PENDING"];
 
 /** Both carts of a match, offered side first. */
 function matchLines(match: TradeMatch): TradeLine[] {
@@ -447,11 +443,11 @@ const CATALOG_PACKAGE_IDS: ReadonlySet<string> = new Set(
  * Remaps a stored match list onto the packages this build derives.
  *
  * Every cart line is remapped onto its catalog package (or a retired id's
- * replacement) and dropped when nothing replaces it; a side that loses every
- * line drops the match — a trade with a side that no longer exists can
- * neither be shown nor accepted. A counter-offer history naming a dropped id
- * loses the history entry rather than keeping a dangling reference; the
- * trade itself is what matters.
+ * replacement) and dropped when nothing replaces it; a match that loses its
+ * requested side drops entirely — a request naming nothing this build prints
+ * can neither be shown nor answered. An empty offered side is the live
+ * proposal's normal shape, and the fields the single-round model no longer
+ * stores are stripped instead of keeping a payload that would not parse.
  */
 function remapMatches(
   stored: unknown,
@@ -485,36 +481,50 @@ function remapMatches(
     ) {
       return [];
     }
-    const offeredLines = remapLines(match.offeredLines);
-    const targetLines = remapLines(match.targetLines);
-
-    if (offeredLines.length === 0 || targetLines.length === 0) {
+    // A match from the counter-offer era carries a status this build no longer
+    // has; it can neither be shown nor answered (S11).
+    if ((match.status as string) === "COUNTER_OFFERED") {
       return [];
     }
 
-    const { counterOfferHistory, ...rest } = match;
-    const previous = counterOfferHistory
-      ? remap(counterOfferHistory.previousOfferedPackageId)
-      : null;
+    const targetLines = remapLines(match.targetLines);
+
+    if (targetLines.length === 0) {
+      return [];
+    }
+
+    // A live proposal has no offered side, whatever a previous build stored:
+    // keeping it would reserve the requester's units for a cart that the model
+    // says does not exist yet (S1, S5, L7).
+    const liveProposal = (match.status as string) === "PENDING";
 
     return [
       {
-        ...rest,
-        offeredLines,
+        ...withoutNegotiationFields(match),
+        offeredLines: liveProposal ? [] : remapLines(match.offeredLines),
         targetLines,
-        ...(counterOfferHistory && previous !== null
-          ? {
-              counterOfferHistory: {
-                ...counterOfferHistory,
-                previousOfferedPackageId: previous,
-              },
-            }
-          : {}),
       },
     ];
   });
 }
 
+/**
+ * Drops the fields the single-round model no longer stores.
+ *
+ * A stored match written by the previous build carries `round` and, after a
+ * counter-offer, `counterOfferHistory`. They are removed on read rather than
+ * migrated: the POC reset is the normal path, and a live proposal has no
+ * negotiation history worth reconstructing (S11).
+ */
+function withoutNegotiationFields(match: TradeMatch): TradeMatch {
+  const survivor = { ...match } as TradeMatch & {
+    round?: unknown;
+    counterOfferHistory?: unknown;
+  };
+  delete survivor.round;
+  delete survivor.counterOfferHistory;
+  return survivor;
+}
 /**
  * The retired packages the printed catalog carries as the same product, and the
  * catalog package that replaces each one.
@@ -660,7 +670,7 @@ function parseExternalState(
  */
 function assertProposalNotExpired(match: TradeMatch): void {
   if (
-    (match.status === "PENDING" || match.status === "COUNTER_OFFERED") &&
+    match.status === "PENDING" &&
     new Date(match.expiresAt).getTime() < Date.now()
   ) {
     throw new Error(`Trade proposal expired at ${match.expiresAt}`);
@@ -971,7 +981,6 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
     createTradeProposal: (input: {
       requesterId: string;
       targetProducerId: string;
-      offeredLines: TradeLine[];
       targetLines: TradeLine[];
       papConfigArs?: number;
       ttlHours?: number;
@@ -980,27 +989,19 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
         throw new Error("A producer cannot trade with itself");
       }
 
-      // Rule 1, counting form: Σ offered === Σ target ≥ 1. Every package is
-      // exactly 1 PAP, so the balance is counting, never price arithmetic —
-      // the former `papValue === papValue` check is subsumed by it.
-      const sum = (lines: TradeLine[]) =>
-        lines.reduce((total, line) => total + line.units, 0);
-      const offeredPap = sum(input.offeredLines);
-      const targetPap = sum(input.targetLines);
-      if (offeredPap !== targetPap || offeredPap < 1) {
+      // The requester names only what it wants: the offered side does not
+      // exist yet, so nothing of the requester's is reserved by proposing.
+      const targetLines = input.targetLines;
+      const targetPap = targetLines.reduce(
+        (total, line) => total + line.units,
+        0,
+      );
+      if (targetPap < 1) {
         throw new Error(SYMMETRY_ERROR);
       }
 
       assertCartIsValid(
-        input.offeredLines,
-        input.requesterId,
-        state.packages,
-        state.matches,
-        "",
-        "offered",
-      );
-      assertCartIsValid(
-        input.targetLines,
+        targetLines,
         input.targetProducerId,
         state.packages,
         state.matches,
@@ -1017,11 +1018,10 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
         id: `match-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         requesterId: input.requesterId,
         targetProducerId: input.targetProducerId,
-        offeredLines: input.offeredLines,
-        targetLines: input.targetLines,
+        offeredLines: [],
+        targetLines,
         papSnapshotArs: papConfig,
-        totalPap: offeredPap,
-        round: 0,
+        totalPap: targetPap,
         status: "PENDING",
         deliveryConfirmation: {
           confirmedByRequester: false,
@@ -1041,21 +1041,61 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
       return newMatch;
     },
 
-    acceptTradeMatch: (matchId: string): TradeMatch => {
-      const match = state.matches.find((m) => m.id === matchId);
+    acceptTradeMatch: (input: AcceptTradeInput): TradeMatch => {
+      const match = state.matches.find((m) => m.id === input.matchId);
       if (!match) {
-        throw new Error(`Match ${matchId} not found`);
+        throw new Error(`Match ${input.matchId} not found`);
       }
 
       assertValidTransition(match.status, "ACCEPTED");
       assertProposalNotExpired(match);
+
+      // Only the target answers, and its answer is the offered cart it just
+      // built: the requester never offered anything of its own (S4, S5).
+      if (input.producerId !== match.targetProducerId) {
+        throw new Error("Only the target producer can accept this proposal");
+      }
+
+      const offeredLines = input.offeredLines;
+
+      // The accept cart arrives from a stepper, a test or a peer tab, not from
+      // a validated parse: a fractional line would consume half units and leave
+      // a match that no longer parses, so it is refused before any mutation
+      // (S10 — silent stock loss, verifier finding).
+      for (const line of offeredLines) {
+        if (!Number.isInteger(line.units) || line.units < 1) {
+          throw new Error(
+            `Trade lines must be whole PAP units of at least 1: ${line.packageId} carries ${line.units}`,
+          );
+        }
+      }
+
+      const offeredPap = offeredLines.reduce(
+        (total, line) => total + line.units,
+        0,
+      );
+      if (offeredPap !== match.totalPap) {
+        throw new Error(SYMMETRY_ERROR);
+      }
+
+      // The offered cart comes out of the requester's own catalog and must fit
+      // what is available right now — nothing was reserved when A proposed
+      // (S3, S5).
+      assertCartIsValid(
+        offeredLines,
+        match.requesterId,
+        state.packages,
+        state.matches,
+        match.id,
+        "offered",
+      );
 
       // Per-line consumption (rule 5): every line of both carts consumes its
       // units from the package's stock. The demand aggregates duplicate lines
       // of the same package. The physical stock is the truth at accept: open
       // reservations guard the proposal against overselling, and the cascade
       // below resolves the live matches a consumption starves.
-      const demand = demandByPackage(matchLines(match));
+      const demand = demandByPackage([...offeredLines, ...match.targetLines]);
       for (const [packageId, units] of demand) {
         const pkg = state.packages.find((p) => p.id === packageId);
         if (!pkg) {
@@ -1080,8 +1120,11 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
       const now = new Date().toISOString();
       const acceptedMatch: TradeMatch = {
         ...match,
+        offeredLines,
+        totalPap: offeredPap,
         status: "WAITING_DELIVERY",
         consumedUnits: Object.fromEntries(demand),
+        acceptedAt: now,
         updatedAt: now,
       };
 
@@ -1090,10 +1133,10 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
       // the other still-live matches hold — is cancelled; its reservation can
       // no longer be honored.
       const stillLive = state.matches.filter(
-        (m) => m.id !== matchId && LIVE_STATUSES.includes(m.status),
+        (m) => m.id !== input.matchId && LIVE_STATUSES.includes(m.status),
       );
       const nextMatches = state.matches.map((m) => {
-        if (m.id === matchId) {
+        if (m.id === input.matchId) {
           return acceptedMatch;
         }
 
@@ -1150,79 +1193,33 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
       return updated;
     },
 
-    counterOfferTradeMatch: (input: CounterOfferInput): TradeMatch => {
-      const match = state.matches.find((m) => m.id === input.matchId);
-      if (!match) throw new Error(`Match ${input.matchId} not found`);
+    withdrawTradeProposal: (
+      matchId: string,
+      producerId: string,
+    ): TradeMatch => {
+      const match = state.matches.find((m) => m.id === matchId);
+      if (!match) throw new Error(`Match ${matchId} not found`);
 
-      assertValidTransition(match.status, "COUNTER_OFFERED");
-      assertProposalNotExpired(match);
+      assertValidTransition(match.status, "CANCELLED_BY_REQUESTER");
 
-      // Rule 8: re-check is mandatory — every counter-offer comes from one of
-      // the two parties and returns to the other for the next decision. Any
-      // party may counter; nobody answers their own proposal.
-      assertProducerIsParty(match, input.producerId);
-
-      // Rule 9: the round limit. The receiver of a proposal at the last
-      // permitted round may only accept or reject.
-      if (match.round >= MAX_COUNTER_ROUNDS) {
+      // Only the requester withdraws: the target answers the request, it does
+      // not retract it. Withdrawal releases the target's reserved stock now
+      // instead of at the TTL.
+      if (match.requesterId !== producerId) {
         throw new Error(
-          `Counter-offer round limit reached (${MAX_COUNTER_ROUNDS}); only accept or reject remain`,
+          "Only the requesting producer can withdraw this proposal",
         );
       }
 
-      const targetLines = input.targetLines ?? match.targetLines;
-
-      // Rule 1 on the new carts: Σ === Σ ≥ 1, the counter may move the total
-      // in either direction but never split it.
-      const sum = (lines: TradeLine[]) =>
-        lines.reduce((total, line) => total + line.units, 0);
-      if (
-        sum(input.offeredLines) !== sum(targetLines) ||
-        sum(input.offeredLines) < 1
-      ) {
-        throw new Error(SYMMETRY_ERROR);
-      }
-
-      // The offered side comes out of the requester's catalog; the target side
-      // out of the target's. Ownership is the same rule the proposal enforces.
-      assertCartIsValid(
-        input.offeredLines,
-        match.requesterId,
-        state.packages,
-        state.matches,
-        match.id,
-        "offered",
-      );
-      assertCartIsValid(
-        targetLines,
-        match.targetProducerId,
-        state.packages,
-        state.matches,
-        match.id,
-        "target",
-      );
-
-      const now = new Date().toISOString();
       const updated: TradeMatch = {
         ...match,
-        status: "COUNTER_OFFERED",
-        offeredLines: input.offeredLines,
-        targetLines,
-        totalPap: sum(input.offeredLines),
-        round: match.round + 1,
-        counterOfferHistory: {
-          previousOfferedPackageId: match.offeredLines[0]?.packageId ?? "",
-          previousTotalPap: match.totalPap,
-          counterOfferedAt: now,
-        },
-        updatedAt: now,
+        status: "CANCELLED_BY_REQUESTER",
+        updatedAt: new Date().toISOString(),
       };
 
       state = {
         ...state,
-        matches: state.matches.map((m) =>
-          m.id === input.matchId ? updated : m,
-        ),
+        matches: state.matches.map((m) => (m.id === matchId ? updated : m)),
       };
 
       notify(true);
@@ -1326,10 +1323,7 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
       let hasChanges = false;
 
       const nextMatches = state.matches.map((m) => {
-        if (
-          (m.status === "PENDING" || m.status === "COUNTER_OFFERED") &&
-          new Date(m.expiresAt).getTime() < now
-        ) {
+        if (m.status === "PENDING" && new Date(m.expiresAt).getTime() < now) {
           hasChanges = true;
           return {
             ...m,

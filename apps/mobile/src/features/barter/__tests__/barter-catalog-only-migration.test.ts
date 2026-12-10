@@ -178,7 +178,7 @@ describe("a stored install written before the catalog", () => {
   it("moves a stored match onto the catalog package that carries the product", () => {
     const state = boot({
       packages: STORED_POC_PACKAGES,
-      matches: [storedMatch()],
+      matches: [storedMatch({ status: "WAITING_DELIVERY" })],
       papConfigArs: 50000,
     }).getState();
 
@@ -187,16 +187,20 @@ describe("a stored install written before the catalog", () => {
     expect(primaryTargetPackageId(state.matches[0])).toBe("cat-5");
   });
 
-  it("drops a stored match whose product the catalog does not print", () => {
+  it("drops a stored match whose requested product the catalog does not print", () => {
     const state = boot({
       packages: STORED_POC_PACKAGES,
       matches: [
         storedMatch({
           id: "match-miel",
-          offeredLines: [{ packageId: "pkg-vermut-miel", units: 1 }],
+          // S1: a live proposal carries the requested side only, so a match is
+          // dropped exactly when the side the requester asks for is gone.
+          offeredLines: [],
+          targetLines: [{ packageId: "pkg-vermut-miel", units: 1 }],
         }),
         storedMatch({
           id: "match-provoleta",
+          offeredLines: [],
           targetLines: [{ packageId: "pkg-queso-provoleta", units: 1 }],
         }),
       ],
@@ -209,7 +213,7 @@ describe("a stored install written before the catalog", () => {
   it("writes the cleaned state back instead of carrying it forever", () => {
     const store = boot({
       packages: STORED_POC_PACKAGES,
-      matches: [storedMatch()],
+      matches: [storedMatch({ status: "WAITING_DELIVERY" })],
       papConfigArs: 50000,
     });
 
@@ -251,7 +255,7 @@ describe("a stored install written before the catalog", () => {
     expect(packages).toHaveLength(SEED_PACKAGES.length);
   });
 
-  it("never lets a peer trade arrive naming a package this build cannot derive", () => {
+  it("keeps a peer trade but drops the line naming a package this build cannot derive", () => {
     const store = createBarterStore({});
     const peer = peers.at(-1)!;
 
@@ -261,7 +265,7 @@ describe("a stored install written before the catalog", () => {
         payload: {
           packages: [],
           matches: [
-            storedMatch({ id: "match-peer" }),
+            storedMatch({ id: "match-peer", status: "WAITING_DELIVERY" }),
             storedMatch({
               id: "match-peer-miel",
               offeredLines: [{ packageId: "pkg-vermut-miel", units: 1 }],
@@ -274,8 +278,17 @@ describe("a stored install written before the catalog", () => {
 
     const matches = store.getState().matches;
 
-    expect(matches.map((match) => match.id)).toEqual(["match-peer"]);
+    // Both trades still name a requested side this build prints, so both arrive.
+    // The offered line naming a package the catalog does not derive is dropped on
+    // its own: a pending proposal is legitimately one-sided (S1), which is what
+    // keeps the peer's live trade instead of discarding it.
+    expect(matches.map((match) => match.id)).toEqual([
+      "match-peer",
+      "match-peer-miel",
+    ]);
     expect(primaryOfferedPackageId(matches[0]!)).toBe("cat-890");
     expect(primaryTargetPackageId(matches[0]!)).toBe("cat-5");
+    expect(matches[1]!.offeredLines).toEqual([]);
+    expect(primaryTargetPackageId(matches[1]!)).toBe("cat-5");
   });
 });

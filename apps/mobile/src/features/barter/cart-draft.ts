@@ -1,8 +1,9 @@
 import type { TradeLine } from "@myself/shared";
 
 /**
- * The cart the proposal modal builds before the store validates it: one
- * draft per side, edited by steppers.
+ * A cart a barter modal builds before the store validates it: one draft per
+ * side, edited by steppers. The proposal draft is the requested side, and the
+ * offer the target answers with is a draft of its own.
  */
 export interface CartDraft {
   lines: TradeLine[];
@@ -61,41 +62,24 @@ export function cartTotal(draft: CartDraft): number {
 }
 
 /**
- * Why the cart cannot be sent yet, or null when it can.
+ * Why the offer builder cannot submit yet, or null when it can.
  *
- * The messages are the ones the store enforces, so the button's disable
- * reason and the store's rejection can never disagree.
+ * The target answers a request with a cart of the requester's own packages worth
+ * exactly the requested total (S2), so the total is the only thing to compare and
+ * an empty cart is not an offer at all. The unbalanced message is the store's own,
+ * so the disabled button and the store's rejection can never disagree.
  */
-export function cartBalanceError(
+export function offerBalanceError(
   offered: CartDraft,
-  target: CartDraft,
+  requestedTotal: number,
 ): string | null {
-  if (offered.lines.length === 0 || target.lines.length === 0) {
-    return "Elegí al menos un producto de cada lado del trueque";
+  if (offered.lines.length === 0) {
+    return "Elegí al menos un producto del solicitante para armar la oferta";
   }
-  const offeredTotal = cartTotal(offered);
-  const targetTotal = cartTotal(target);
-  if (offeredTotal !== targetTotal) {
+  if (cartTotal(offered) !== requestedTotal) {
     return "Los dos lados deben sumar la misma cantidad de PAP";
   }
   return null;
-}
-
-/**
- * The copy a counter-offer shows about its own change of total (rules 7-8 of
- * issue #162): the re-check reads the delta before accepting.
- */
-export function counterDeltaCopy(
-  previousTotal: number,
-  counterTotal: number,
-): string {
-  if (counterTotal < previousTotal) {
-    return `Bajaste el trueque: propusiste ${previousTotal} ↔ ${previousTotal}, la contraoferta es ${counterTotal} ↔ ${counterTotal}.`;
-  }
-  if (counterTotal > previousTotal) {
-    return `Subiste el trueque: propusiste ${previousTotal} ↔ ${previousTotal}, la contraoferta es ${counterTotal} ↔ ${counterTotal}.`;
-  }
-  return `Mismo total: propusiste ${previousTotal} ↔ ${previousTotal}, la contraoferta cambia la composición.`;
 }
 
 /**
