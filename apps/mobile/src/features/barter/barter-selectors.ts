@@ -125,6 +125,49 @@ export function countPendingTrades(
 }
 
 /**
+ * When the count above can go down on its own: the earliest `expiresAt` the badge is
+ * counting, in epoch milliseconds, or `undefined` when nothing is counting down.
+ *
+ * The predicate is `countPendingTrades`'s, deliberately: the answer is the next moment
+ * *this* number can move, so a pending proposal of another producer (which the badge does
+ * not count) is not a reason to wake up, and one this producer is a party to is.
+ *
+ * Only an expiry still ahead of `now` is a countdown. A lapsed proposal is the sweep's
+ * job — `checkExpiredMatches` is what closes it — and scheduling it would fire a timer on
+ * every render to sweep the same match again. An `expiresAt` this build cannot parse is
+ * not a countdown either: a timer cannot be armed for `NaN`.
+ *
+ * `now` is a parameter so the rule is testable without waiting.
+ */
+export function nextPendingExpiryAt(
+  state: Pick<BarterState, "matches" | "activeProducerId">,
+  now: number = Date.now(),
+): number | undefined {
+  const producerId = state.activeProducerId;
+
+  if (!producerId) {
+    return undefined;
+  }
+
+  let next: number | undefined;
+
+  for (const match of state.matches) {
+    if (match.status !== "PENDING") continue;
+    if (getTradeRole(match, producerId) === null) continue;
+
+    const expiry = new Date(match.expiresAt).getTime();
+
+    if (!Number.isFinite(expiry) || expiry <= now) continue;
+
+    if (next === undefined || expiry < next) {
+      next = expiry;
+    }
+  }
+
+  return next;
+}
+
+/**
  * Lowercase and accent-folded form of a searchable field.
  *
  * Searching is how an operator reaches one of 1531 gondola packages, and nobody

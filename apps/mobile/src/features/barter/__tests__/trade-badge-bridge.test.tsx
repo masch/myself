@@ -8,6 +8,7 @@ import type {
   SessionUser,
 } from "@/infrastructure/auth/session-service";
 import { getTabBadge, resetTabBadges } from "@/features/navigation/tab-badges";
+import type { ForegroundSubscription } from "../trade-badge-bridge";
 
 /**
  * The trade badge bridge: who may publish, and what it publishes (S2, T3).
@@ -86,7 +87,10 @@ function match(
 }
 
 /** Renders the bridge behind a session holding `role`, and lets the restore settle. */
-async function renderBridge(role: string) {
+async function renderBridge(
+  role: string,
+  subscribeToForeground?: ForegroundSubscription,
+) {
   const harness = createHookHarness();
 
   harness.render(
@@ -94,7 +98,7 @@ async function renderBridge(role: string) {
       service={serviceFor(role)}
       subscribeToForeground={() => () => {}}
     >
-      <TradeBadgeBridge />
+      <TradeBadgeBridge subscribeToForeground={subscribeToForeground} />
     </SessionProvider>,
   );
 
@@ -161,5 +165,67 @@ describe("TradeBadgeBridge", () => {
 
     harness.unmount();
     expect(getTabBadge("barter-inbox")).toBe(0);
+  });
+
+  it("sweeps again when the proposal it counts lapses, without a remount", async () => {
+    // The sweep used to run on mount only, and the layout that mounts this bridge never
+    // unmounts: a proposal whose TTL elapsed while the app was open kept being counted until
+    // somebody reloaded it (CodeRabbit, PR review). The publisher now arms one timer for the
+    // next expiry its own count can feel.
+    const lapsesSoon = match("PENDING");
+    lapsesSoon.expiresAt = new Date(Date.now() + 60).toISOString();
+    barter.matches = [lapsesSoon];
+
+    const harness = await renderBridge(PRODUCER_ROLE);
+
+    expect(barter.checkExpiredMatches).toHaveBeenCalledTimes(1);
+    expect(getTabBadge("barter-inbox")).toBe(1);
+
+    // Past the proposal's expiry, with the bridge still mounted where it was.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await harness.flush();
+
+    expect(barter.checkExpiredMatches).toHaveBeenCalledTimes(2);
+
+    harness.unmount();
+  });
+
+  it("sweeps when the app comes back to the foreground", async () => {
+    // A timer does not run while the app is suspended: a phone that comes back after a
+    // proposal lapsed would otherwise keep the badge it was suspended with.
+    barter.matches = [match("PENDING")];
+
+    let foreground: (() => void) | undefined;
+    const subscribeToForeground: ForegroundSubscription = (onForeground) => {
+      foreground = onForeground;
+      return () => {};
+    };
+
+    const harness = await renderBridge(PRODUCER_ROLE, subscribeToForeground);
+    expect(barter.checkExpiredMatches).toHaveBeenCalledTimes(1);
+
+    foreground?.();
+
+    expect(barter.checkExpiredMatches).toHaveBeenCalledTimes(2);
+
+    harness.unmount();
+  });
+
+  it("drops its timer with the bridge instead of sweeping after it is gone", async () => {
+    const lapsesSoon = match("PENDING");
+    lapsesSoon.expiresAt = new Date(Date.now() + 100).toISOString();
+    barter.matches = [lapsesSoon];
+
+    const harness = await renderBridge(PRODUCER_ROLE);
+    harness.unmount();
+
+    expect(barter.checkExpiredMatches).toHaveBeenCalledTimes(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await harness.flush();
+
+    // A sweep from a bridge nobody renders would publish a count for a bar it no longer
+    // belongs to.
+    expect(barter.checkExpiredMatches).toHaveBeenCalledTimes(1);
   });
 });
