@@ -42,17 +42,20 @@ describe("role catalogue (S5)", () => {
     expect(PRODUCER_ROLE).not.toBe(ADMIN_ROLE);
     expect(PRODUCER_ROLE).not.toBe(USER_ROLE);
     expect(ADMIN_ROLE).toBe("admin");
-    expect(DEFAULT_ROLE).toBe(USER_ROLE);
-    // A sign-up still writes the ordinary role, never the producer one.
-    expect(DEFAULT_ROLE).not.toBe(PRODUCER_ROLE);
+    // A sign-up now writes the producer role, and the producer is still not an admin:
+    // an account created by the public form trades, and curates nothing.
+    expect(DEFAULT_ROLE).toBe(PRODUCER_ROLE);
+    expect(DEFAULT_ROLE).not.toBe(ADMIN_ROLE);
   });
 
-  it("names the ordinary role and uses it as the sign-up default", () => {
+  it("names the ordinary role without tying it to the sign-up default", () => {
     // Separate names on purpose: authorization lists mean "a user", while the default
-    // means "what a sign-up writes". Reusing one for the other makes a change to the
-    // sign-up default silently widen or narrow the app's gates.
+    // means "what a sign-up writes". Reusing one for the other would make a change to
+    // the sign-up default silently widen or narrow every gate that mentions the ordinary
+    // role — which is exactly what this pair of names kept from happening when the
+    // default moved to the producer role.
     expect(USER_ROLE).toBe("user");
-    expect(DEFAULT_ROLE).toBe(USER_ROLE);
+    expect(DEFAULT_ROLE).toBe(PRODUCER_ROLE);
   });
 
   it("rejects anything the app would silently fail to honour", () => {
