@@ -4,10 +4,12 @@ import { renderToString } from "react-dom/server";
 import { SCREEN_ACCESS, type ScreenName } from "@myself/shared";
 import {
   getTabBadge,
+  getTabBadges,
   resetTabBadges,
   setTabBadge,
   subscribeToTabBadges,
   useTabBadge,
+  useTabBadges,
 } from "../tab-badges";
 
 /**
@@ -32,6 +34,15 @@ function readThroughHook(name: ScreenName): string {
   }
 
   return renderToString(React.createElement(Probe));
+}
+
+/** What the bar would render: every count it asked for, in the order it asked. */
+function readBarThroughHook(names: readonly ScreenName[]): string {
+  function BarProbe() {
+    return React.createElement("span", null, useTabBadges(names).join(","));
+  }
+
+  return renderToString(React.createElement(BarProbe));
 }
 
 describe("tab badges", () => {
@@ -115,5 +126,39 @@ describe("tab badges", () => {
     // An already-empty registry has nothing to announce.
     resetTabBadges();
     expect(notifications).toBe(1);
+  });
+
+  it("hands the bar a snapshot whose identity changes with the data", () => {
+    // `useSyncExternalStore` compares a snapshot by identity: two reads with no publish in
+    // between must be the same object, or every render re-renders forever.
+    const empty = getTabBadges();
+    expect(getTabBadges()).toBe(empty);
+    expect(Object.isFrozen(empty)).toBe(true);
+
+    setTabBadge("barter-inbox", 2);
+
+    // ...and a publish must replace it, because the bar derives its numbers from this value.
+    // React Compiler memoises that derivation on its arguments, so a snapshot read out of a
+    // mutable registry behind the hook (`names.map(getTabBadge)`, which is what this was)
+    // froze on the first render and drew its first zeros forever — the Trueques badge that
+    // never appeared on web or native, however many times the count was published.
+    const published = getTabBadges();
+    expect(published).not.toBe(empty);
+    expect(published["barter-inbox"]).toBe(2);
+    expect(Object.isFrozen(published)).toBe(true);
+
+    // Zero is the absence of an entry, not a stored 0: the badge is a count, not a label.
+    setTabBadge("barter-inbox", 0);
+    expect(getTabBadges()).not.toBe(published);
+    expect("barter-inbox" in getTabBadges()).toBe(false);
+  });
+
+  it("hands the bar every count at once, in the order it asked", () => {
+    setTabBadge("barter", 1);
+    setTabBadge("barter-inbox", 3);
+
+    expect(readBarThroughHook(["practice", "barter-inbox", "barter"])).toBe(
+      "<span>0,3,1</span>",
+    );
   });
 });

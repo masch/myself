@@ -20,28 +20,38 @@ import type { ScreenName } from "@myself/shared";
  * added or removed by a count. A zero badge renders nothing at all (see `TabBadge`), because
  * an empty badge is a dot the platform still draws.
  */
-const counts = new Map<ScreenName, number>();
 const listeners = new Set<() => void>();
 
 /**
- * Bumped on every change, so a snapshot that must stay referentially stable can be a number:
- * `useSyncExternalStore` re-reads it to know a re-render is due, and re-reads the map itself
- * afterwards. Returning the map, or a fresh array per call, would loop forever.
+ * Every count, as one snapshot that is replaced — never mutated — on each change.
+ *
+ * The identity is the signal: it is what a `useSyncExternalStore` subscriber compares, and
+ * what the render side must **derive from** rather than read the registry behind. Reading
+ * module state through a call was the defect this replaces: React Compiler memoises a
+ * render-time call on its arguments, so `names.map(getTabBadge)` froze on the catalogue
+ * array (see `useTabBadges`) and the bar kept drawing the counts it had read first. An
+ * argument the compiler can see cannot go stale that way.
  */
-let version = 0;
+let counts: Readonly<Partial<Record<ScreenName, number>>> = Object.freeze({});
 
 function emit(): void {
-  version += 1;
   for (const listener of listeners) listener();
-}
-
-function getVersion(): number {
-  return version;
 }
 
 /** The count a tab currently carries; a tab nobody published to is `0`. */
 export function getTabBadge(name: ScreenName): number {
-  return counts.get(name) ?? 0;
+  return counts[name] ?? 0;
+}
+
+/**
+ * Every count at once, as one snapshot.
+ *
+ * The same object is returned until a publish replaces it, which is what
+ * `useSyncExternalStore` requires of a snapshot: a fresh object per call would re-render
+ * forever.
+ */
+export function getTabBadges(): Readonly<Partial<Record<ScreenName, number>>> {
+  return counts;
 }
 
 /** Subscribes to any badge change. `useTabBadge` is the render-side caller. */
@@ -66,12 +76,15 @@ export function setTabBadge(name: ScreenName, count: number): void {
     return;
   }
 
+  const updated: Partial<Record<ScreenName, number>> = { ...counts };
+
   if (next === 0) {
-    counts.delete(name);
+    delete updated[name];
   } else {
-    counts.set(name, next);
+    updated[name] = next;
   }
 
+  counts = Object.freeze(updated);
   emit();
 }
 
@@ -91,11 +104,24 @@ export function useTabBadge(name: ScreenName): number {
  * call inside a `map`: correct only while that list is a module constant, and it has to be
  * silenced to say so. One subscription for the whole bar is the same data with nothing to
  * silence — the order comes from the caller's list, which is the catalogue's own order.
+ *
+ * The snapshot is mapped here, from the value the subscription returned. It used to be read
+ * out of the registry *after* subscribing to a change counter, and that is the shape a
+ * memoising compiler silently breaks: React Compiler hoisted this `map` into a cache keyed on
+ * `names`, which is this catalogue's own array and therefore never changes, so the array the
+ * bar drew from was the one from its first render — a count published afterwards re-rendered
+ * the bar and it read the stale numbers back (all zeros, forever: no Trueques badge on web or
+ * native). Putting `published` in the expression puts it in the compiler's cache key, so a
+ * publish invalidates the read the way it always meant to.
  */
 export function useTabBadges(names: readonly ScreenName[]): number[] {
-  useSyncExternalStore(subscribeToTabBadges, getVersion, getVersion);
+  const published = useSyncExternalStore(
+    subscribeToTabBadges,
+    getTabBadges,
+    getTabBadges,
+  );
 
-  return names.map(getTabBadge);
+  return names.map((name) => published[name] ?? 0);
 }
 
 /**
@@ -107,10 +133,10 @@ export function useTabBadges(names: readonly ScreenName[]): number[] {
  * feature it counts.
  */
 export function resetTabBadges(): void {
-  if (counts.size === 0) {
+  if (Object.keys(counts).length === 0) {
     return;
   }
 
-  counts.clear();
+  counts = Object.freeze({});
   emit();
 }
