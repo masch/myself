@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { canSeeScreen } from "@myself/shared";
+import { canSeeScreen, EXCHANGE_UNIT } from "@myself/shared";
 import { router, useFocusEffect } from "@/features/navigation/home-navigation";
 import { View, StyleSheet, Alert } from "react-native";
 import { useTasks } from "@/hooks/use-tasks";
@@ -129,7 +129,8 @@ function HomeScreen() {
             🌾 Góndola de Trueque P2P (POC)
           </ThemedText>
           <ThemedText variant="caption1" color={colors.secondaryLabel}>
-            Intercambio directo entre productores con paridad en moneda PAP.
+            Intercambio directo entre productores con paridad en moneda{" "}
+            {EXCHANGE_UNIT}.
           </ThemedText>
           <AppButton
             title="Abrir Góndola de Trueque"

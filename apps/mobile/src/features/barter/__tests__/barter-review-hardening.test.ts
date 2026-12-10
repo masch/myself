@@ -304,7 +304,7 @@ describe("Barter store: the 1:1 PAP rule", () => {
         targetLines: [{ packageId: TWO_PAP_PACKAGE.id, units: 1 }],
       }),
     ).toThrow(
-      `Trade packages must be priced at exactly 1 PAP: ${TWO_PAP_PACKAGE.id} carries 2 PAP`,
+      `Trade packages must be priced at exactly 1 CHAMPA: ${TWO_PAP_PACKAGE.id} carries 2 CHAMPA`,
     );
 
     expect(store.getState().matches).toEqual([]);
@@ -327,7 +327,7 @@ describe("Barter store: the 1:1 PAP rule", () => {
         offeredLines: [{ packageId: TWO_PAP_PACKAGE.id, units: 1 }],
       }),
     ).toThrow(
-      `Trade packages must be priced at exactly 1 PAP: ${TWO_PAP_PACKAGE.id} carries 2 PAP`,
+      `Trade packages must be priced at exactly 1 CHAMPA: ${TWO_PAP_PACKAGE.id} carries 2 CHAMPA`,
     );
 
     expect(store.getState().matches[0]).toEqual(match);
@@ -423,7 +423,7 @@ describe("The accept payload is validated, never trusted (S10)", () => {
         producerId: PRODUCER_IDS.QUESO,
         offeredLines: [{ packageId: VERMUT_PACK, units: 1.5 }],
       }),
-    ).toThrow(/whole PAP units/);
+    ).toThrow(/whole CHAMPA units/);
 
     // Nothing moved and the proposal is still answerable: a fractional line
     // used to leave stock at half units and a match that no longer parsed.

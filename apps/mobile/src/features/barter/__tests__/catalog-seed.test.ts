@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   DEFAULT_PAP_VALUE_ARS,
+  EXCHANGE_UNIT,
   productPackageSchema,
   type ProductPackage,
 } from "@myself/shared";
@@ -272,7 +273,9 @@ describe("the seeded catalog trades 1:1", () => {
     );
 
     if (!requested) {
-      throw new Error("The catalog carries no other producer's 1 PAP package");
+      throw new Error(
+        `The catalog carries no other producer's 1 ${EXCHANGE_UNIT} package`,
+      );
     }
 
     // One side only (S1): the requester names what it wants from the other
@@ -327,7 +330,9 @@ describe("re-pricing the catalog when the PAP value changes", () => {
       const refreshed = byId.get(seed.id);
 
       if (!refreshed?.catalog) {
-        throw new Error(`Catalog package ${seed.id} vanished on PAP re-price`);
+        throw new Error(
+          `Catalog package ${seed.id} vanished on ${EXCHANGE_UNIT} re-price`,
+        );
       }
 
       expect(refreshed.priceArs).toBe(newPapArs);

@@ -178,7 +178,7 @@ describe("Barter Inbox: the offer builder's submit gate", () => {
     };
 
     expect(offerBalanceError(draft, 3)).toBe(
-      "Los dos lados deben sumar la misma cantidad de PAP",
+      "Los dos lados deben sumar la misma cantidad de CHAMPA",
     );
   });
 

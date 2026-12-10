@@ -2,12 +2,13 @@ import React from "react";
 import { View, StyleSheet } from "react-native";
 import { Card, ThemedText, AppButton, Badge } from "@/components";
 import { colors, fontWeights, spacing, radius } from "@/theme";
-import type {
-  Producer,
-  ProductPackage,
-  TradeLine,
-  TradeMatch,
-  TradeMatchStatus,
+import {
+  EXCHANGE_UNIT,
+  type Producer,
+  type ProductPackage,
+  type TradeLine,
+  type TradeMatch,
+  type TradeMatchStatus,
 } from "@myself/shared";
 import { getMatchActionAvailability, type TradeRole } from "../inbox-utils";
 
@@ -82,7 +83,7 @@ export function TradeMatchCard({
 
   return (
     <Card variant="subdued" style={styles.card}>
-      {/* Header: counterpart, the trade's total and its status. The PAP total
+      {/* Header: counterpart, the trade's total and its status. The CHAMPA total
           is the headline number of the row, not a footnote under the carts. */}
       <View style={styles.headerRow}>
         <ThemedText variant="headline" style={styles.counterpart}>
@@ -90,7 +91,11 @@ export function TradeMatchCard({
           {otherProducer?.name ?? "Productor desconocido"}
         </ThemedText>
         <View style={styles.headerBadges}>
-          <Badge label={`${match.totalPap} PAP`} variant="outline" size="sm" />
+          <Badge
+            label={`${match.totalPap} ${EXCHANGE_UNIT}`}
+            variant="outline"
+            size="sm"
+          />
           <Badge
             label={statusDisplay.label}
             variant={statusDisplay.variant}

@@ -19,7 +19,7 @@ import {
   radius,
   spacing,
 } from "@/theme";
-import type { Producer, TradeMatch } from "@myself/shared";
+import { EXCHANGE_UNIT, type Producer, type TradeMatch } from "@myself/shared";
 import { buildProducerLink } from "../barter-store";
 import { productionTypeLabel } from "../production-type-labels";
 import {
@@ -299,7 +299,7 @@ export function ProducerHeaderSwitcher({
 
         <View style={styles.badgeColumn} testID="producer-badge-column">
           <Badge
-            label={`1 PAP = $${papConfigArs.toLocaleString("es-AR")}`}
+            label={`1 ${EXCHANGE_UNIT} = $${papConfigArs.toLocaleString("es-AR")}`}
             variant="success"
             size="sm"
           />

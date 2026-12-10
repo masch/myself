@@ -26,7 +26,6 @@ export function useGondolaParams({
   query,
   productionType,
   maxDistanceKm,
-  cardVariant,
   producerFilter,
   activeProducerId,
   onApply,
@@ -36,10 +35,9 @@ export function useGondolaParams({
       query,
       productionType,
       maxDistanceKm,
-      cardVariant,
       producerFilter,
     }),
-    [query, productionType, maxDistanceKm, cardVariant, producerFilter],
+    [query, productionType, maxDistanceKm, producerFilter],
   );
 
   const writeOnly = useMemo(

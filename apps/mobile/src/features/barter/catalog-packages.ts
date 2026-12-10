@@ -1,5 +1,6 @@
 import {
   DEFAULT_PAP_VALUE_ARS,
+  EXCHANGE_UNIT,
   type GranelPackageCatalog,
   type PackagedPackageCatalog,
   type ProductPackage,
@@ -155,7 +156,9 @@ export function deriveDirectCatalogPackage(
   papConfigArs: number = DEFAULT_PAP_VALUE_ARS,
 ): CatalogProductPackage {
   if (papConfigArs <= 0) {
-    throw new Error("PAP configuration value must be strictly positive");
+    throw new Error(
+      `${EXCHANGE_UNIT} configuration value must be strictly positive`,
+    );
   }
 
   const catalog: CatalogPackageInfo =
@@ -419,7 +422,9 @@ export function deriveCatalogPackage(
   papConfigArs: number = DEFAULT_PAP_VALUE_ARS,
 ): DerivedCatalogPackage {
   if (papConfigArs <= 0) {
-    throw new Error("PAP configuration value must be strictly positive");
+    throw new Error(
+      `${EXCHANGE_UNIT} configuration value must be strictly positive`,
+    );
   }
 
   const unitPriceCents = facts[PRODUCT_UNIT_PRICE];

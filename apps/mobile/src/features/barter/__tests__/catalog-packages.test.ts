@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { DEFAULT_PAP_VALUE_ARS } from "@myself/shared";
+import { DEFAULT_PAP_VALUE_ARS, EXCHANGE_UNIT } from "@myself/shared";
 import {
   CATALOG_PACKAGE_ID_PREFIX,
   CATALOG_STOCK_UNITS,
@@ -247,7 +247,7 @@ describe("deriveCatalogPackage — the invariants the barter relies on", () => {
         catalog.presentationCount > 1
       ) {
         problems.push(
-          `#${printed[0]} ${printed[2]}: ${catalog.realPapValue} PAP over a ${catalog.presentationCount}-count package`,
+          `#${printed[0]} ${printed[2]}: ${catalog.realPapValue} ${EXCHANGE_UNIT} over a ${catalog.presentationCount}-count package`,
         );
       }
     }

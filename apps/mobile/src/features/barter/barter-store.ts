@@ -1,10 +1,12 @@
 import {
   assertValidTransition,
   DEFAULT_PAP_VALUE_ARS,
+  EXCHANGE_UNIT,
   PROPOSAL_TTL_MS,
   productPackageSchema,
   requiresStockRollback,
   tradeMatchSchema,
+  unbalancedTradeMessage,
   type AcceptTradeInput,
   type Producer,
   type ProductionType,
@@ -206,7 +208,7 @@ function demandByPackage(lines: TradeLine[]): Map<string, number> {
   return demand;
 }
 
-const SYMMETRY_ERROR = "Los dos lados deben sumar la misma cantidad de PAP";
+const SYMMETRY_ERROR = unbalancedTradeMessage();
 
 /**
  * Validates one side's cart against the catalog and the open reservations.
@@ -243,7 +245,7 @@ function assertCartIsValid(
     // equivalence, so it may not enter a trade line.
     if (pkg.papValue !== 1) {
       throw new Error(
-        `Trade packages must be priced at exactly 1 PAP: ${pkg.id} carries ${pkg.papValue} PAP`,
+        `Trade packages must be priced at exactly 1 ${EXCHANGE_UNIT}: ${pkg.id} carries ${pkg.papValue} ${EXCHANGE_UNIT}`,
       );
     }
   }
@@ -1065,7 +1067,7 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
       for (const line of offeredLines) {
         if (!Number.isInteger(line.units) || line.units < 1) {
           throw new Error(
-            `Trade lines must be whole PAP units of at least 1: ${line.packageId} carries ${line.units}`,
+            `Trade lines must be whole ${EXCHANGE_UNIT} units of at least 1: ${line.packageId} carries ${line.units}`,
           );
         }
       }

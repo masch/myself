@@ -5,7 +5,6 @@ import {
   parseGondolaParams,
   type GondolaViewState,
 } from "../gondola-params";
-import { DEFAULT_CARD_VARIANT } from "../card-variant";
 
 /**
  * The gondola view travels in the URL so a shared address reproduces the page and
@@ -16,7 +15,6 @@ const DEFAULTS: GondolaViewState = {
   query: "",
   productionType: "ALL",
   maxDistanceKm: undefined,
-  cardVariant: DEFAULT_CARD_VARIANT,
 };
 
 describe("parseGondolaParams", () => {
@@ -27,7 +25,6 @@ describe("parseGondolaParams", () => {
       query: "queso",
       productionType: "ORGANIC",
       maxDistanceKm: 250,
-      cardVariant: "ficha",
     });
   });
 
@@ -36,7 +33,6 @@ describe("parseGondolaParams", () => {
       query: "miel",
       productionType: "AGROECOLOGICAL",
       maxDistanceKm: 50,
-      cardVariant: "ficha",
     };
 
     expect(parseGondolaParams({}, persisted)).toEqual(persisted);
@@ -54,7 +50,6 @@ describe("parseGondolaParams", () => {
       query: "queso",
       productionType: "ALL",
       maxDistanceKm: undefined,
-      cardVariant: "ficha",
     });
   });
 
@@ -92,61 +87,12 @@ describe("parseGondolaParams", () => {
   });
 });
 
-/**
- * The layout is part of the gondola view, not a component flag: the selected card
- * travels in the address so a validation user can be handed `?card=ficha`.
- */
-describe("the layout in the gondola address", () => {
-  const persisted: GondolaViewState = {
-    query: "miel",
-    productionType: "ORGANIC",
-    maxDistanceKm: 250,
-    cardVariant: "ficha",
-  };
-
-  it("treats an address that only carries the layout as speaking about the gondola", () => {
-    // A shared `?card=ficha` carries no filter at all. If it did not count as a
-    // gondola view, the link would be ignored and the layout would never change.
-    expect(parseGondolaParams({ card: "ficha" }, persisted)).toEqual({
-      query: "",
-      productionType: "ALL",
-      maxDistanceKm: undefined,
-      cardVariant: "ficha",
-    });
-  });
-
-  it("falls back to the sheet layout when the address omits, empties or invents one", () => {
-    for (const card of [undefined, "", "algo"]) {
-      expect(
-        parseGondolaParams({ q: "queso", card }, persisted).cardVariant,
-      ).toBe("ficha");
-    }
-  });
-
-  it("keeps the default URL free of the layout parameter", () => {
-    expect(buildGondolaParams(DEFAULTS).card).toBeUndefined();
-  });
-
-  it("writes the quantity layout once the user picks it", () => {
-    expect(
-      buildGondolaParams({ ...DEFAULTS, cardVariant: "cantidad" }).card,
-    ).toBe("cantidad");
-  });
-
-  it("tells two layouts of the same gondola apart", () => {
-    expect(gondolaViewKey({ ...DEFAULTS, cardVariant: "cantidad" })).not.toBe(
-      gondolaViewKey(DEFAULTS),
-    );
-  });
-});
-
 describe("buildGondolaParams", () => {
   it("writes nothing for an unfiltered gondola", () => {
     expect(buildGondolaParams(DEFAULTS)).toEqual({
       q: undefined,
       tipo: undefined,
       km: undefined,
-      card: undefined,
       producerId: undefined,
     });
   });
@@ -166,7 +112,6 @@ describe("buildGondolaParams", () => {
       q: "queso",
       tipo: "ORGANIC",
       km: "250",
-      card: undefined,
       producerId: "sabado",
     });
   });
@@ -195,7 +140,6 @@ describe("buildGondolaParams", () => {
       query: "queso",
       productionType: "BIODYNAMIC",
       maxDistanceKm: 800,
-      cardVariant: "ficha",
     };
     const params = buildGondolaParams(state, "sabado");
     const url = new URLSearchParams(
@@ -218,14 +162,12 @@ describe("gondolaViewKey", () => {
         query: "queso",
         productionType: "ORGANIC",
         maxDistanceKm: 250,
-        cardVariant: "ficha",
       },
       "sabado",
     );
     const b = gondolaViewKey(
       {
         maxDistanceKm: 250,
-        cardVariant: "ficha",
         productionType: "ORGANIC",
         query: "queso",
       },

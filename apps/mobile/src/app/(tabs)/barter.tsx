@@ -17,12 +17,10 @@ import {
   useGondolaParams,
   filterGondolaPackages,
   toggleProducerFilter,
-  DEFAULT_CARD_VARIANT,
-  type CardVariant,
   type GondolaPackage,
   type TradeLine,
 } from "@/features/barter";
-import type { ProductPackage } from "@myself/shared";
+import { EXCHANGE_UNIT, type ProductPackage } from "@myself/shared";
 
 /**
  * How many cards the list draws before the operator scrolls.
@@ -83,11 +81,6 @@ export default function BarterScreen() {
   } = useBarter();
 
   const [query, setQuery] = useState("");
-  // Which of the two validation layouts the gondola draws. It lives beside the
-  // filters because it is part of the gondola view: `useGondolaParams` carries it
-  // into the address, so the choice survives a reload and can be shared as a link.
-  const [cardVariant, setCardVariant] =
-    useState<CardVariant>(DEFAULT_CARD_VARIANT);
   const [selectedTargetPackage, setSelectedTargetPackage] =
     useState<ProductPackage | null>(null);
 
@@ -98,14 +91,12 @@ export default function BarterScreen() {
     query,
     productionType: productionTypeFilter ?? "ALL",
     maxDistanceKm,
-    cardVariant,
     producerFilter: producerFilterId,
     activeProducerId: activeProducer?.id,
     onApply: (state) => {
       setQuery(state.query);
       setProductionTypeFilter(state.productionType);
       setMaxDistanceKm(state.maxDistanceKm);
-      setCardVariant(state.cardVariant);
       setProducerFilter(state.producerFilter);
     },
   });
@@ -183,7 +174,6 @@ export default function BarterScreen() {
     ({ item }: { item: GondolaPackage }) => (
       <ProductPackageCard
         packageItem={item}
-        variant={cardVariant}
         hasPendingProposal={pendingPackageIds.has(item.id)}
         producerFilterId={producerFilterId}
         onProposeTrade={handleOpenProposal}
@@ -194,7 +184,6 @@ export default function BarterScreen() {
       pendingPackageIds,
       handleOpenProposal,
       handleToggleProducerFilter,
-      cardVariant,
       producerFilterId,
     ],
   );
@@ -241,14 +230,12 @@ export default function BarterScreen() {
         onResetSeed={resetToSeed}
       />
 
-      {/* Filter bar: production type, distance and the card layout under test */}
+      {/* Filter bar: production type and distance */}
       <GondolaFilterBar
         selectedType={productionTypeFilter}
         onSelectType={setProductionTypeFilter}
         maxDistanceKm={maxDistanceKm}
         onSelectMaxDistance={setMaxDistanceKm}
-        cardVariant={cardVariant}
-        onSelectCardVariant={setCardVariant}
         producerFilterName={producerFilterName}
         onClearProducerFilter={handleClearProducerFilter}
       />
@@ -258,7 +245,8 @@ export default function BarterScreen() {
           Góndola de Productores ({visiblePackages.length})
         </ThemedText>
         <ThemedText variant="caption1" style={styles.sectionSubtitle}>
-          Seleccioná un producto para proponer un trueque exacto de 1 PAP
+          Seleccioná un producto para proponer un trueque exacto de 1{" "}
+          {EXCHANGE_UNIT}
         </ThemedText>
       </View>
     </View>

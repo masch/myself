@@ -3,6 +3,11 @@
 The trading surface becomes three tabs for a producer, the gondola keeps one card layout, and the
 unit of exchange is written from a single constant. Proof of concept: no backward compatibility.
 
+- **Status**: open
+
+T6, the pending-trade counter on the Trueques tab, is still ahead; this document closes when it
+lands.
+
 ## Specs
 
 - **S1.** The `barter` tab is renamed to **Feria**. User: «podemo renombrar el tab gondola Feria».
