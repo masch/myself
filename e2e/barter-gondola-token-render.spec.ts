@@ -15,10 +15,11 @@ test("the gondola filter bar renders the token-swapped spacing values", async ({
 }) => {
   test.setTimeout(120000);
   await page.goto("/barter?producerId=sabado");
-  await expect(page.getByTestId("active-producer-name")).toHaveText(
-    "Vermut Sabado",
-    { timeout: 30000 },
-  );
+  // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+  // renders the same producer header: the assertion scopes to the gondola's own list.
+  await expect(
+    page.getByTestId("gondola-list").getByTestId("active-producer-name"),
+  ).toHaveText("Vermut Sabado", { timeout: 30000 });
 
   // spacing.xs, on the section title itself.
   expect(

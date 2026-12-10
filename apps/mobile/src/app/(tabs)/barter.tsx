@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, StyleSheet } from "react-native";
-import { router } from "expo-router";
 import {
   ScreenContainer,
   EmptyState,
@@ -15,17 +14,13 @@ import {
   GondolaFilterBar,
   GondolaSearch,
   TradeProposalModal,
-  InboxEntryRow,
-  isAwaitingReply,
   useGondolaParams,
   filterGondolaPackages,
   toggleProducerFilter,
-  DEFAULT_CARD_VARIANT,
-  type CardVariant,
   type GondolaPackage,
   type TradeLine,
 } from "@/features/barter";
-import type { ProductPackage } from "@myself/shared";
+import { EXCHANGE_UNIT, type ProductPackage } from "@myself/shared";
 
 /**
  * How many cards the list draws before the operator scrolls.
@@ -57,6 +52,10 @@ const gondolaKeyExtractor = (pkg: GondolaPackage) => pkg.id;
  * It touches no SQLite, so it was also one of the two screens a barter simulation tab could
  * render before T5 removed that mode; the reason the screen lives inside the tab group is
  * that the gondola is a tab.
+ *
+ * The tab is called Feria; the gondola is what the fair holds. The trade inbox used to be a
+ * row in this screen's header and is now a tab of its own, so a producer reads its queue
+ * without opening the shelf first.
  */
 export default function BarterScreen() {
   const toast = useToast();
@@ -67,7 +66,6 @@ export default function BarterScreen() {
     gondolaPackages,
     packages,
     availableUnits,
-    incomingMatches,
     outgoingMatches,
     matches,
     productionTypeFilter,
@@ -83,11 +81,6 @@ export default function BarterScreen() {
   } = useBarter();
 
   const [query, setQuery] = useState("");
-  // Which of the two validation layouts the gondola draws. It lives beside the
-  // filters because it is part of the gondola view: `useGondolaParams` carries it
-  // into the address, so the choice survives a reload and can be shared as a link.
-  const [cardVariant, setCardVariant] =
-    useState<CardVariant>(DEFAULT_CARD_VARIANT);
   const [selectedTargetPackage, setSelectedTargetPackage] =
     useState<ProductPackage | null>(null);
 
@@ -98,33 +91,23 @@ export default function BarterScreen() {
     query,
     productionType: productionTypeFilter ?? "ALL",
     maxDistanceKm,
-    cardVariant,
     producerFilter: producerFilterId,
     activeProducerId: activeProducer?.id,
     onApply: (state) => {
       setQuery(state.query);
       setProductionTypeFilter(state.productionType);
       setMaxDistanceKm(state.maxDistanceKm);
-      setCardVariant(state.cardVariant);
       setProducerFilter(state.producerFilter);
     },
   });
 
-  // Expiry is lazy, so the screen that counts owed answers settles it first:
-  // the badge then reads the same statuses the inbox cards show. The predicate
-  // itself comes from the inbox, so the two can never disagree about who owes
-  // what.
+  // Expiry is lazy, so a screen that reads proposal status settles it first: the pending
+  // chip on a card is read from `outgoingMatches`, and an expired proposal should stop being
+  // pending before the card is drawn. The trade tab settles the same statuses on its own
+  // mount; the predicate behind both comes from `inbox-utils`.
   useEffect(() => {
     checkExpiredMatches();
   }, [checkExpiredMatches]);
-
-  // Proposals waiting on the active producer's decision: only a request it
-  // received has an answer owed. Its own pending proposals wait on the other
-  // side, so they are not counted here.
-  const actionableCount = activeProducer
-    ? incomingMatches.filter((m) => isAwaitingReply(m, activeProducer.id))
-        .length
-    : 0;
 
   // The search and the two chip filters narrow the same list, so the header count
   // and the empty state always describe what is on screen.
@@ -191,7 +174,6 @@ export default function BarterScreen() {
     ({ item }: { item: GondolaPackage }) => (
       <ProductPackageCard
         packageItem={item}
-        variant={cardVariant}
         hasPendingProposal={pendingPackageIds.has(item.id)}
         producerFilterId={producerFilterId}
         onProposeTrade={handleOpenProposal}
@@ -202,7 +184,6 @@ export default function BarterScreen() {
       pendingPackageIds,
       handleOpenProposal,
       handleToggleProducerFilter,
-      cardVariant,
       producerFilterId,
     ],
   );
@@ -232,8 +213,8 @@ export default function BarterScreen() {
 
   const trimmedQuery = query.trim();
 
-  // Everything above the list is its header, so the producer switcher, the inbox,
-  // the filters and the count scroll with the gondola instead of being a second
+  // Everything above the list is its header, so the producer switcher, the filters and the
+  // count scroll with the gondola instead of being a second
   // scrollable layer on top of it. The search field is the exception: it is
   // pinned above the list (see `fixedHeader` below), because a field that scrolls
   // is a field the software keyboard can cover.
@@ -249,22 +230,12 @@ export default function BarterScreen() {
         onResetSeed={resetToSeed}
       />
 
-      {/* Inbox entry point */}
-      <View style={styles.inboxRow}>
-        <InboxEntryRow
-          awaitingCount={actionableCount}
-          onPress={() => router.push("/barter-inbox")}
-        />
-      </View>
-
-      {/* Filter bar: production type, distance and the card layout under test */}
+      {/* Filter bar: production type and distance */}
       <GondolaFilterBar
         selectedType={productionTypeFilter}
         onSelectType={setProductionTypeFilter}
         maxDistanceKm={maxDistanceKm}
         onSelectMaxDistance={setMaxDistanceKm}
-        cardVariant={cardVariant}
-        onSelectCardVariant={setCardVariant}
         producerFilterName={producerFilterName}
         onClearProducerFilter={handleClearProducerFilter}
       />
@@ -274,7 +245,8 @@ export default function BarterScreen() {
           Góndola de Productores ({visiblePackages.length})
         </ThemedText>
         <ThemedText variant="caption1" style={styles.sectionSubtitle}>
-          Seleccioná un producto para proponer un trueque exacto de 1 PAP
+          Seleccioná un producto para proponer un trueque exacto de 1{" "}
+          {EXCHANGE_UNIT}
         </ThemedText>
       </View>
     </View>
@@ -355,9 +327,6 @@ export default function BarterScreen() {
 const styles = StyleSheet.create({
   listHeader: {
     gap: layout.cardGap,
-  },
-  inboxRow: {
-    marginHorizontal: spacing.md,
   },
   searchRow: {
     marginHorizontal: spacing.md,

@@ -9,7 +9,12 @@ import {
   spacing,
   radius,
 } from "@/theme";
-import type { ProductPackage, TradeLine, TradeMatch } from "@myself/shared";
+import {
+  EXCHANGE_UNIT,
+  type ProductPackage,
+  type TradeLine,
+  type TradeMatch,
+} from "@myself/shared";
 import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
 import { packagingLabel } from "../product-card-copy";
 import {
@@ -117,8 +122,9 @@ export function OfferBuilderModal({
               Aceptar propuesta
             </ThemedText>
             <ThemedText variant="callout" style={styles.subtitle}>
-              {requesterName ?? "El solicitante"} te pide {match.totalPap} PAP.
-              Armá tu oferta con productos suyos por el mismo total.
+              {requesterName ?? "El solicitante"} te pide {match.totalPap}{" "}
+              {EXCHANGE_UNIT}. Armá tu oferta con productos suyos por el mismo
+              total.
             </ThemedText>
           </View>
 
@@ -161,15 +167,15 @@ export function OfferBuilderModal({
               })}
               <View style={styles.requestMeta}>
                 <Badge
-                  label={`${match.totalPap} PAP`}
+                  label={`${match.totalPap} ${EXCHANGE_UNIT}`}
                   variant="primary"
                   size="sm"
                 />
               </View>
             </Card>
             <ThemedText variant="headline" style={styles.sectionTitle}>
-              Elegí qué querés de {requesterName ?? "el solicitante"} (1 PAP por
-              paquete):
+              Elegí qué querés de {requesterName ?? "el solicitante"} (1{" "}
+              {EXCHANGE_UNIT} por paquete):
             </ThemedText>
 
             {candidates.length === 0 ? (
@@ -258,7 +264,7 @@ export function OfferBuilderModal({
                 balanceError ? styles.balanceTextError : null,
               ]}
             >
-              {`⚖️ Σ ${offeredTotal} PAP ↔ ${match.totalPap} PAP`}
+              {`⚖️ Σ ${offeredTotal} ${EXCHANGE_UNIT} ↔ ${match.totalPap} ${EXCHANGE_UNIT}`}
               {balanceError ? ` — ${balanceError}` : "."}
             </ThemedText>
           </View>

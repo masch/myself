@@ -100,6 +100,13 @@ export const SCREEN_ACCESS = {
   // is not a second admin — `curateContent` stays admin-only and every other tab denies the
   // producer, so the two roles are not a hierarchy.
   barter: { user: false, admin: true, producer: true },
+  // The trade inbox, a tab of its own since the producer's bar was asked to name its queue
+  // instead of hiding it behind a row inside the gondola. The order above puts it right
+  // after the fair because that is where the bar renders it: the producer reads Feria,
+  // Trueques, Perfil, and a refusal on any of them still falls back to the fair. Its
+  // permission did not change with the move — the two roles that trade still see it, and
+  // the ordinary role still does not.
+  "barter-inbox": { user: false, admin: true, producer: true },
   // One tab, two views (T4). A native tab bar holds five tabs on Android, so the two
   // practice screens share one tab and a segmented control picks between them. Every role
   // but the producer practices: its rows are the gondola's and settings, and this tab is not
@@ -113,7 +120,6 @@ export const SCREEN_ACCESS = {
   // Screens pushed on top of the tab bar.
   // The gondola denies the ordinary role, so the screens the gondola opens deny it too: a
   // row per screen that contradicted the row above it would be a permission decided twice.
-  "barter-inbox": { user: false, admin: true, producer: true },
   "barter-trade/[id]": { user: false, admin: true, producer: true },
   "dev-showcase": { user: true, admin: true, producer: true },
   // The two views of the practice tab, kept as their own rows because their URLs still

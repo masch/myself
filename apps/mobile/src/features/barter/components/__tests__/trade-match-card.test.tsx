@@ -97,7 +97,7 @@ describe("TradeMatchCard reads every cart as rows (S1, S9, S12)", () => {
     expect(html).toContain("TE OFRECEN");
     expect(html).toContain("⇄");
     expect(rows(html)).toBe(4);
-    expect(html).toContain("2 PAP");
+    expect(html).toContain("2 CHAMPA");
     expect(html).not.toContain("$");
   });
 

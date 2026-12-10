@@ -80,6 +80,10 @@ dev-web: ## Run API and Mobile Web dev servers concurrently
 	(cd $(API_DIR) && bun run dev) & \
 	(cd $(MOBILE_DIR) && bun run web)
 
+.PHONY: dev-web-staging
+dev-web-staging: ## Run only the Mobile Web dev server against the deployed staging API
+	cd $(MOBILE_DIR) && EXPO_PUBLIC_API_URL="$(API_STAGING_URL)" bun run web
+
 .PHONY: dev-mobile
 dev-mobile: ## Run API and Mobile Native dev servers concurrently
 	@trap 'kill 0' EXIT INT TERM; \
@@ -113,11 +117,11 @@ check-e2e-api: ## Run end-to-end API tests
 	cd $(API_DIR) && bun run test:e2e
 
 .PHONY: check-e2e-web
-check-e2e-web: ## Run Playwright browser E2E tests (Front ➔ API ➔ DB)
+check-e2e-web: ## Run Playwright browser E2E tests (Front ➔ API ➔ DB); SPECS="e2e/a.spec.ts …" for a subset
 	rm -f $(API_DIR)/test-e2e.db*
 	./scripts/free-e2e-ports.sh
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
-	bunx playwright test
+	bunx playwright test $(SPECS)
 
 .PHONY: check-e2e-web-ui
 check-e2e-web-ui: ## Run Playwright browser E2E tests in interactive UI mode

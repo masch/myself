@@ -279,12 +279,6 @@ function AppShell({ mode }: { mode: AppShellMode }) {
               }}
             />
             <Stack.Screen
-              name="barter-inbox"
-              options={{
-                headerTitle: "Bandeja de Trueques",
-              }}
-            />
-            <Stack.Screen
               name="barter-trade/[id]"
               options={{
                 headerTitle: "Entrega de Trueque",

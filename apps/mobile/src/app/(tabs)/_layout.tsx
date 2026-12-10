@@ -1,3 +1,4 @@
+import { TradeBadgeBridge } from "@/features/barter/trade-badge-bridge";
 import { AppTabs } from "@/features/navigation/app-tabs";
 
 /**
@@ -11,7 +12,15 @@ import { AppTabs } from "@/features/navigation/app-tabs";
  * Neither the replacement nor the mode behind it exists any more (T5): every route is
  * reached beneath `DatabaseGate` and behind a session, so this layout has nothing to decide
  * and renders the tab bar.
+ *
+ * The trade badge is mounted here because a composition root is the only place that may know
+ * both halves: the tab bar owns the badge, the barter feature owns the count.
  */
 export default function TabLayout() {
-  return <AppTabs />;
+  return (
+    <>
+      <TradeBadgeBridge />
+      <AppTabs />
+    </>
+  );
 }

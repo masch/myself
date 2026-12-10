@@ -48,10 +48,11 @@ test.describe("E2E barter with a state written by a previous build", () => {
     await page.goto("/barter?producerId=sabado");
 
     // The screen boots and the orphan stays hidden, instead of throwing.
-    await expect(page.getByTestId("active-producer-name")).toHaveText(
-      "Vermut Sabado",
-      { timeout: 30000 },
-    );
+    // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+    // renders the same producer header: the assertion scopes to the gondola's own list.
+    await expect(
+      page.getByTestId("gondola-list").getByTestId("active-producer-name"),
+    ).toHaveText("Vermut Sabado", { timeout: 30000 });
     await expect(page.getByText("Góndola de Productores")).toBeVisible();
     await expect(page.getByText("Pack de un build anterior")).toHaveCount(0);
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
@@ -94,10 +95,11 @@ test.describe("E2E barter with a state written by a previous build", () => {
     await page.goto("/barter?producerId=prod-queso");
 
     // The former id resolves, so a link already handed out keeps working.
-    await expect(page.getByTestId("active-producer-name")).toHaveText(
-      "Naturaleza Viva",
-      { timeout: 30000 },
-    );
+    // The trade inbox is a tab now, so its panel renders the same producer header: the
+    // assertion scopes to the gondola's own list.
+    await expect(
+      page.getByTestId("gondola-list").getByTestId("active-producer-name"),
+    ).toHaveText("Naturaleza Viva", { timeout: 30000 });
 
     // The gondola boots from the seed: the stale stored title is nowhere, the
     // catalog package renders with this build's title under its own producer.

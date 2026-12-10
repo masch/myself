@@ -1,5 +1,6 @@
 import type { BarterState } from "./barter-store";
 import { calculateDistanceKm } from "./geo-utils";
+import { getTradeRole } from "./inbox-utils";
 
 /**
  * A package offered by another producer, with that producer already resolved
@@ -92,6 +93,78 @@ export function toggleProducerFilter(
   producerId: string,
 ): string | undefined {
   return current === producerId ? undefined : producerId;
+}
+
+/**
+ * How many trades this producer still has to resolve.
+ *
+ * Both directions count, because "pending" is not "owes me an answer": a proposal this
+ * producer sent is just as unresolved as one it received, and the inbox lists them in the
+ * same two sections (`Enviados`, `Recibidos`). Only `PENDING` counts: an accepted trade is
+ * agreed, and a rejected, expired, cancelled or completed one is closed, so none of them is
+ * still waiting on anybody. `getTradeRole` decides membership, so the inbox's own
+ * requester/target resolution and this counter cannot disagree about who is a party.
+ *
+ * A session with no active producer counts nothing: the store always names one, but a
+ * hydrated state or a half-initialised one can arrive without, and "everybody's pending"
+ * is not a number a badge can show.
+ */
+export function countPendingTrades(
+  state: Pick<BarterState, "matches" | "activeProducerId">,
+): number {
+  const producerId = state.activeProducerId;
+
+  if (!producerId) {
+    return 0;
+  }
+
+  return state.matches.filter(
+    (match) =>
+      match.status === "PENDING" && getTradeRole(match, producerId) !== null,
+  ).length;
+}
+
+/**
+ * When the count above can go down on its own: the earliest `expiresAt` the badge is
+ * counting, in epoch milliseconds, or `undefined` when nothing is counting down.
+ *
+ * The predicate is `countPendingTrades`'s, deliberately: the answer is the next moment
+ * *this* number can move, so a pending proposal of another producer (which the badge does
+ * not count) is not a reason to wake up, and one this producer is a party to is.
+ *
+ * Only an expiry still ahead of `now` is a countdown. A lapsed proposal is the sweep's
+ * job — `checkExpiredMatches` is what closes it — and scheduling it would fire a timer on
+ * every render to sweep the same match again. An `expiresAt` this build cannot parse is
+ * not a countdown either: a timer cannot be armed for `NaN`.
+ *
+ * `now` is a parameter so the rule is testable without waiting.
+ */
+export function nextPendingExpiryAt(
+  state: Pick<BarterState, "matches" | "activeProducerId">,
+  now: number = Date.now(),
+): number | undefined {
+  const producerId = state.activeProducerId;
+
+  if (!producerId) {
+    return undefined;
+  }
+
+  let next: number | undefined;
+
+  for (const match of state.matches) {
+    if (match.status !== "PENDING") continue;
+    if (getTradeRole(match, producerId) === null) continue;
+
+    const expiry = new Date(match.expiresAt).getTime();
+
+    if (!Number.isFinite(expiry) || expiry <= now) continue;
+
+    if (next === undefined || expiry < next) {
+      next = expiry;
+    }
+  }
+
+  return next;
 }
 
 /**

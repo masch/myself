@@ -22,7 +22,11 @@ import {
   spacing,
   radius,
 } from "@/theme";
-import type { ProductPackage, TradeLine } from "@myself/shared";
+import {
+  EXCHANGE_UNIT,
+  type ProductPackage,
+  type TradeLine,
+} from "@myself/shared";
 import { productionTypeLabel } from "../production-type-labels";
 import { filterPackagesByTitle } from "../barter-selectors";
 import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
@@ -63,7 +67,7 @@ interface TradeProposalModalProps {
  * Narrowing must not move the operator's choice while it still matches (they
  * picked the fifth offer, and typing more should not silently send the first);
  * it only moves when the choice left the list, and then to the first offer still
- * visible, so "Enviar Match" can never submit an offer nobody can see.
+ * visible, so "Enviar propuesta" can never submit an offer nobody can see.
  */
 export function resolveSelectedOffer<T extends { id: string }>(
   visible: T[],
@@ -135,7 +139,7 @@ export function PackageOfferOption({
         </View>
 
         <Badge
-          label={`${ownPackage.papValue} PAP`}
+          label={`${ownPackage.papValue} ${EXCHANGE_UNIT}`}
           variant={isSelected ? "success" : "neutral"}
           size="sm"
         />
@@ -210,7 +214,7 @@ export function TradeProposalModal({
               </ThemedText>
               <View style={styles.targetMeta}>
                 <Badge
-                  label={`${targetPackage.papValue} PAP ($${targetPackage.priceArs.toLocaleString("es-AR")})`}
+                  label={`${targetPackage.papValue} ${EXCHANGE_UNIT} ($${targetPackage.priceArs.toLocaleString("es-AR")})`}
                   variant="primary"
                   size="sm"
                 />
@@ -220,7 +224,7 @@ export function TradeProposalModal({
                   size="sm"
                 />
               </View>
-              {/* What the target really means: how much of it 1 PAP buys, and what
+              {/* What the target really means: how much of it 1 CHAMPA buys, and what
                 the rounding costs, in the same words the gondola cards use. */}
               {targetPackage.catalog ? (
                 <View style={styles.targetCatalogBlock}>
@@ -247,7 +251,7 @@ export function TradeProposalModal({
             {/* The target producer's inventory: the tapped card is the cart's
                 first line and more products of the same producer may join it. */}
             <ThemedText variant="headline" style={styles.sectionTitle}>
-              Pedís a {targetProducerName} (1 PAP por paquete):
+              Pedís a {targetProducerName} (1 {EXCHANGE_UNIT} por paquete):
             </ThemedText>
 
             {availableTargetPackages.length > 1 ? (
@@ -304,7 +308,7 @@ export function TradeProposalModal({
             >
               {emptyError
                 ? `⚖️ ${emptyError}.`
-                : `⚖️ Pedís ${requestedTotal} PAP. El stock de ${targetProducerName ?? "la otra parte"} se reserva mientras responde.`}
+                : `⚖️ Pedís ${requestedTotal} ${EXCHANGE_UNIT}. El stock de ${targetProducerName ?? "la otra parte"} se reserva mientras responde.`}
             </ThemedText>
           </View>
 
@@ -317,13 +321,13 @@ export function TradeProposalModal({
               style={styles.cancelBtn}
             />
             <AppButton
-              title="Enviar Match"
+              title="Enviar propuesta"
               variant="primary"
               disabled={!canSubmit}
               accessibilityLabel={
                 canSubmit
-                  ? "Enviar Match"
-                  : `Enviar Match no disponible: ${emptyError}`
+                  ? "Enviar propuesta"
+                  : `Enviar propuesta no disponible: ${emptyError}`
               }
               onPress={() => onConfirmProposal(targetDraft.lines)}
               style={styles.submitBtn}
@@ -358,7 +362,11 @@ function CartLines({
         <ThemedText variant="callout" style={styles.cartHeader}>
           {label}:
         </ThemedText>
-        <Badge label={`${cartTotal(draft)} PAP`} variant="primary" size="md" />
+        <Badge
+          label={`${cartTotal(draft)} ${EXCHANGE_UNIT}`}
+          variant="primary"
+          size="md"
+        />
       </View>
       {draft.lines.map((line) => {
         const pkg = packages.find((p) => p.id === line.packageId);

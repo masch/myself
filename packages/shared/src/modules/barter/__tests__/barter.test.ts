@@ -96,10 +96,10 @@ describe("Barter Domain Models & Schemas", () => {
 
   it("rejects a price that is not an exact multiple of the PAP configuration", () => {
     expect(() => calculatePapValue(25000, DEFAULT_PAP_VALUE_ARS)).toThrow(
-      "Price 25000 ARS is not an exact multiple of the PAP configuration 50000 ARS",
+      "Price 25000 ARS is not an exact multiple of the CHAMPA configuration 50000 ARS",
     );
     expect(() => calculatePapValue(75000, DEFAULT_PAP_VALUE_ARS)).toThrow(
-      "Price 75000 ARS is not an exact multiple of the PAP configuration 50000 ARS",
+      "Price 75000 ARS is not an exact multiple of the CHAMPA configuration 50000 ARS",
     );
   });
 

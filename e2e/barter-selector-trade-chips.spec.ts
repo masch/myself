@@ -85,12 +85,16 @@ test("the selector shows each producer's trade chips", async ({ page }) => {
   );
 
   await page.goto("/barter?producerId=sabado");
-  await expect(page.getByTestId("active-producer-name")).toHaveText(
+  // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+  // renders the same producer header: every header assertion scopes to the gondola's own
+  // list instead of matching both panels.
+  const gondola = page.getByTestId("gondola-list");
+  await expect(gondola.getByTestId("active-producer-name")).toHaveText(
     "Vermut Sabado",
     { timeout: 30000 },
   );
 
-  await page.getByTestId("producer-switch-row").getByRole("button").click();
+  await gondola.getByTestId("producer-switch-row").getByRole("button").click();
 
   // The type badge says what a producer reads, not the value the app stores,
   // and it is the same word the gondola filter uses.

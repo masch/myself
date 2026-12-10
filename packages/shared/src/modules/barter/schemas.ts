@@ -3,6 +3,28 @@ import { z } from "zod";
 export const DEFAULT_PAP_VALUE_ARS = 50000;
 
 /**
+ * How the unit of exchange is written everywhere a person reads it.
+ *
+ * One word, one label: every rendered sentence and every developer-facing error
+ * that names the unit composes this constant instead of repeating the literal, so
+ * renaming the unit is a one-line change. It never takes a plural — `3 CHAMPA`,
+ * never `3 CHAMPAS` — so a count is always `<n> ${EXCHANGE_UNIT}`.
+ */
+export const EXCHANGE_UNIT = "CHAMPA";
+
+/**
+ * The one sentence that states the exchange's balance rule.
+ *
+ * Three places refuse a trade whose sides do not sum the same amount — the stored
+ * match's refinement, the store's own guard and the offer builder's disabled
+ * button — and a person must read the same words whichever of them answers. They
+ * call this function instead of keeping a copy.
+ */
+export function unbalancedTradeMessage(): string {
+  return `Los dos lados deben sumar la misma cantidad de ${EXCHANGE_UNIT}`;
+}
+
+/**
  * Exchange rules for trade proposals (see
  * `odd/tasks/dpap-single-round-exchange.md`).
  *
@@ -227,7 +249,7 @@ export const tradeMatchSchema = z
     if (sumLineUnits(match.offeredLines) !== requested) {
       ctx.addIssue({
         code: "custom",
-        message: "Los dos lados deben sumar la misma cantidad de PAP",
+        message: unbalancedTradeMessage(),
       });
     }
   });
@@ -254,11 +276,13 @@ export function calculatePapValue(
   papConfigArs: number,
 ): number {
   if (papConfigArs <= 0) {
-    throw new Error("PAP configuration value must be strictly positive");
+    throw new Error(
+      `${EXCHANGE_UNIT} configuration value must be strictly positive`,
+    );
   }
   if (priceArs % papConfigArs !== 0) {
     throw new Error(
-      `Price ${priceArs} ARS is not an exact multiple of the PAP configuration ${papConfigArs} ARS`,
+      `Price ${priceArs} ARS is not an exact multiple of the ${EXCHANGE_UNIT} configuration ${papConfigArs} ARS`,
     );
   }
   return priceArs / papConfigArs;

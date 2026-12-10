@@ -18,7 +18,11 @@ test("the selector flags the producer that owes an answer", async ({
   test.setTimeout(120000);
 
   await page.goto("/barter?producerId=sabado");
-  await expect(page.getByTestId("active-producer-name")).toHaveText(
+  // The trade inbox is a tab now, so its panel stays mounted beside the gondola's and
+  // renders the same producer header: every header assertion scopes to the gondola's own
+  // list instead of matching both panels.
+  const gondola = page.getByTestId("gondola-list");
+  await expect(gondola.getByTestId("active-producer-name")).toHaveText(
     "Vermut Sabado",
     { timeout: 30000 },
   );
@@ -32,11 +36,11 @@ test("the selector flags the producer that owes an answer", async ({
     })
     .click();
   await expect(page.getByTestId("target-package-list")).toBeVisible();
-  await page.getByRole("button", { name: "Enviar Match" }).click();
+  await page.getByRole("button", { name: "Enviar propuesta" }).click();
   // The sheet closes once the proposal is sent.
   await expect(page.getByTestId("target-package-list")).toHaveCount(0);
 
-  await page.getByTestId("producer-switch-row").getByRole("button").click();
+  await gondola.getByTestId("producer-switch-row").getByRole("button").click();
 
   // The target owes the answer; the requester does not.
   await expect(

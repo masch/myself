@@ -157,7 +157,7 @@ describe("TradeMatch shape", () => {
     });
     expect(parsed.success).toBe(false);
     expect(issueMessages(parsed)).toContain(
-      "Los dos lados deben sumar la misma cantidad de PAP",
+      "Los dos lados deben sumar la misma cantidad de CHAMPA",
     );
   });
 

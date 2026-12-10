@@ -1,4 +1,4 @@
-import type { TradeLine } from "@myself/shared";
+import { unbalancedTradeMessage, type TradeLine } from "@myself/shared";
 
 /**
  * A cart a barter modal builds before the store validates it: one draft per
@@ -77,7 +77,9 @@ export function offerBalanceError(
     return "Elegí al menos un producto del solicitante para armar la oferta";
   }
   if (cartTotal(offered) !== requestedTotal) {
-    return "Los dos lados deben sumar la misma cantidad de PAP";
+    // The store refuses an unbalanced trade with this same sentence, so the
+    // disabled button and the rejection can never say different words.
+    return unbalancedTradeMessage();
   }
   return null;
 }

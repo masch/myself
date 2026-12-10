@@ -13,6 +13,9 @@ import { signInAsAdmin } from "./helpers/session";
  * Starting a search pushes the same route, so while a search is active the stack
  * holds two gondola instances and the one on top is the visible one. Every
  * locator here reads `.last()` for that reason.
+ *
+ * The producer name is also scoped to the gondola's own list: the trade inbox is a
+ * tab now, so its panel stays mounted beside this one and renders the same header.
  */
 const PHONE = { width: 360, height: 740 };
 const COUNT = /^Góndola de Productores \(\d+\)$/;
@@ -21,7 +24,7 @@ const searchInput = (page: Page) =>
   page.getByTestId("gondola-search-input").last();
 const filterRow = (page: Page) => page.getByTestId("gondola-filter-row").last();
 const producerName = (page: Page) =>
-  page.getByTestId("active-producer-name").last();
+  page.getByTestId("gondola-list").getByTestId("active-producer-name").last();
 
 async function gondolaCount(page: Page): Promise<string> {
   return page.getByText(COUNT).last().innerText();

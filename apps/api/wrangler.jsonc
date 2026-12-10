@@ -31,6 +31,13 @@
       "name": "myself-api-staging",
       "vars": {
         "ENVIRONMENT": "staging",
+        // The deployed web origin, then the two local dev server origins, so a developer can
+        // run `make dev-web` with `EXPO_PUBLIC_API_URL` pointed here instead of seeding a
+        // local database. `https://myself--staging.expo.app` is `WEB_STAGING_URL` in the
+        // Makefile: the pair has to agree, and the deployed value must stay in this list or
+        // the staging web loses the API it is deployed against. A browser sends no trailing
+        // slash, and `config.ts` refuses one, so these are bare origins by construction.
+        "CORS_ALLOWED_ORIGINS": "https://myself--staging.expo.app,http://localhost:8081,http://localhost:8082",
       },
     },
     "development": {

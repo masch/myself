@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Card, ThemedText } from "@/components";
 import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
+import { EXCHANGE_UNIT } from "@myself/shared";
 import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
 import { formatPrintedPrice, packagingLabel } from "../product-card-copy";
 import {
@@ -17,18 +18,18 @@ import {
  * Layout A — the quantity is the card's headline.
  *
  * The defect this layout answers, in the user's words: the printed product name
- * was larger than "the proportional part that is 1 PAP". Somebody standing in the
- * gondola is not comparing packaging, they are comparing **how much they get for
- * one PAP**, so that is what the eye lands on first and the printed name becomes
- * identity underneath it.
+ * was larger than "the proportional part that is 1 CHAMPA". Somebody standing in
+ * the gondola is not comparing packaging, they are comparing **how much they get
+ * for one CHAMPA**, so that is what the eye lands on first and the printed name
+ * becomes identity underneath it.
  *
  * The packaging line exists to resolve the contradiction the old card created: it
  * announced `x 1/2 litro` at the top and `4,5 litros` in a caption, and nothing
  * said both were true (`9 envases de 500 ml` is how they are).
  *
  * Since the producer and its origin were highlighted, the card opens with that
- * block and the equivalence follows as an equation — `1 PAP =` above `4,5 litros`
- * — instead of a quantity with a caption underneath it.
+ * block and the equivalence follows as an equation — `1 CHAMPA =` above
+ * `4,5 litros` — instead of a quantity with a caption underneath it.
  */
 export function ProductPackageCardHero({
   packageItem,
@@ -49,7 +50,7 @@ export function ProductPackageCardHero({
       {catalog ? (
         <View style={styles.hero}>
           <ThemedText variant="caption2" style={styles.equationAnchor}>
-            1 PAP =
+            {`1 ${EXCHANGE_UNIT} =`}
           </ThemedText>
           <ThemedText
             variant="largeTitle"

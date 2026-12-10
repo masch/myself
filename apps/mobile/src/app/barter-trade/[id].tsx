@@ -18,6 +18,7 @@ import {
   buildWhatsAppTradeUrl,
 } from "@/features/barter";
 import { describeCartSide } from "@/features/barter/cart-draft";
+import { EXCHANGE_UNIT } from "@myself/shared";
 
 export default function BarterTradeScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -126,7 +127,7 @@ export default function BarterTradeScreen() {
       <Card variant="subdued" style={styles.card}>
         <View style={styles.statusRow}>
           <ThemedText variant="title2" style={styles.title}>
-            Trueque 1:1 en PAP
+            Trueque 1:1 en {EXCHANGE_UNIT}
           </ThemedText>
           <Badge
             label={
@@ -164,7 +165,7 @@ export default function BarterTradeScreen() {
         </View>
 
         <Badge
-          label={`${match.totalPap} PAP ($${match.papSnapshotArs.toLocaleString("es-AR")})`}
+          label={`${match.totalPap} ${EXCHANGE_UNIT} ($${match.papSnapshotArs.toLocaleString("es-AR")})`}
           variant="outline"
           size="sm"
         />

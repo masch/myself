@@ -1,11 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { type ProductPackage } from "@myself/shared";
+import {
+  TRADE_MATCH_STATUSES,
+  type ProductPackage,
+  type TradeMatch,
+} from "@myself/shared";
 import {
   SEED_PACKAGES,
   SEED_PRODUCERS,
   type BarterState,
 } from "../barter-store";
 import {
+  countPendingTrades,
   deriveGondolaPackages,
   filterGondolaPackages,
   filterPackagesByTitle,
@@ -244,5 +249,84 @@ describe("deriveGondolaPackages narrows to one producer", () => {
     expect(stale.map((item) => item.id)).toEqual(
       unfiltered.map((item) => item.id),
     );
+  });
+});
+
+/**
+ * What the Trueques tab counts (S2, T3).
+ *
+ * The number is the producer's own pending queue, in both directions. It is pinned here
+ * instead of in the bridge because the rule is a filter: who counts as a party is
+ * `getTradeRole`'s answer, and which statuses are unresolved is the FSM's.
+ */
+describe("countPendingTrades", () => {
+  const ACTIVE = "sabado";
+  const OTHER = "naturaleza-viva";
+
+  function match(
+    status: TradeMatch["status"],
+    requesterId = ACTIVE,
+    targetProducerId = OTHER,
+  ): TradeMatch {
+    return {
+      id: `match-${status}-${requesterId}-${targetProducerId}`,
+      requesterId,
+      targetProducerId,
+      papSnapshotArs: 50000,
+      totalPap: 1,
+      offeredLines: [],
+      targetLines: [{ packageId: "cat-5", units: 1 }],
+      status,
+      deliveryConfirmation: {
+        confirmedByRequester: false,
+        confirmedByTarget: false,
+      },
+      expiresAt: "2030-01-01T00:00:00.000Z",
+      createdAt: "2026-10-16T12:00:00.000Z",
+      updatedAt: "2026-10-16T12:00:00.000Z",
+    };
+  }
+
+  it("counts pending proposals in both directions", () => {
+    // Sent and received are two sections of one queue, and both are unresolved.
+    const state = makeState({
+      activeProducerId: ACTIVE,
+      matches: [match("PENDING"), match("PENDING", OTHER, ACTIVE)],
+    });
+
+    expect(countPendingTrades(state)).toBe(2);
+  });
+
+  it("counts only PENDING matches, never the closed ones", () => {
+    const closed = TRADE_MATCH_STATUSES.filter(
+      (status) => status !== "PENDING",
+    );
+    const state = makeState({
+      activeProducerId: ACTIVE,
+      matches: closed.map((status) => match(status)),
+    });
+
+    // The FSM's whole union is exercised, so a status added later is answered by this
+    // list instead of being silently counted.
+    expect(closed.length).toBe(TRADE_MATCH_STATUSES.length - 1);
+    expect(countPendingTrades(state)).toBe(0);
+  });
+
+  it("does not count a match the producer is not a party to", () => {
+    const state = makeState({
+      activeProducerId: ACTIVE,
+      matches: [match("PENDING", OTHER, "colmenas-del-sol")],
+    });
+
+    expect(countPendingTrades(state)).toBe(0);
+  });
+
+  it("counts nothing when no producer is active", () => {
+    const state = makeState({
+      activeProducerId: "",
+      matches: [match("PENDING")],
+    });
+
+    expect(countPendingTrades(state)).toBe(0);
   });
 });

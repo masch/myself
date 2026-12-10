@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { AppButton, Badge, ChipButton, ThemedText } from "@/components";
 import { colors, fontWeights, letterSpacings, radius, spacing } from "@/theme";
-import type { ProductPackage } from "@myself/shared";
+import { EXCHANGE_UNIT, type ProductPackage } from "@myself/shared";
 import type { GondolaPackage } from "../barter-selectors";
 import { distanceLabel } from "../product-card-copy";
 import { productionTypeLabel } from "../production-type-labels";
@@ -172,7 +172,7 @@ export function PackageHandOver({
           ENTREGÁS
         </ThemedText>
         <ThemedText variant="callout" style={styles.handOverValue}>
-          {`${packageItem.papValue} PAP`}
+          {`${packageItem.papValue} ${EXCHANGE_UNIT}`}
         </ThemedText>
       </View>
 

@@ -177,7 +177,7 @@ describe("acceptTradeMatch with the offered cart (S2, S3, S5)", () => {
         producerId: QUESO,
         offeredLines: [{ packageId: ROSSO, units: 1 }],
       }),
-    ).toThrow("Los dos lados deben sumar la misma cantidad de PAP");
+    ).toThrow("Los dos lados deben sumar la misma cantidad de CHAMPA");
 
     const after = store.getState().matches[0]!;
     expect(after.status).toBe("PENDING");

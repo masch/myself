@@ -1,33 +1,15 @@
 import React from "react";
-import { DEFAULT_CARD_VARIANT, type CardVariant } from "../card-variant";
 import { ProductPackageCardHero } from "./product-package-card-hero";
-import { ProductPackageCardSpec } from "./product-package-card-spec";
 import type { PackageCardLayoutProps } from "./product-card-parts";
 
-export interface ProductPackageCardProps extends PackageCardLayoutProps {
-  /** Which of the two validation layouts renders this package. */
-  variant: CardVariant;
-}
-
 /**
- * The gondola card, in whichever layout the user picked in the product filters.
+ * The gondola card, in the one layout the gondola draws.
  *
- * The two layouts are alternatives under test, not a feature of the product: the
- * switch exists so real users can tell us which hierarchy reads better, and every
- * fact they render comes from the same `packageItem` through the same
- * `product-card-copy` module. A layout may change what the eye meets first; it may
- * not change what the card says.
- *
- * The dispatcher keeps that decision in one place, so the list, the tests and the
- * next layout all address a single component name.
+ * It used to dispatch between two layouts under validation; the quantity-first
+ * one is the survivor, so the public name stays here and the hierarchy lives in
+ * the hero file. Every fact the card renders still comes from the same
+ * `packageItem` through the same `product-card-copy` module.
  */
-export function ProductPackageCard({
-  variant = DEFAULT_CARD_VARIANT,
-  ...props
-}: ProductPackageCardProps) {
-  return variant === "ficha" ? (
-    <ProductPackageCardSpec {...props} />
-  ) : (
-    <ProductPackageCardHero {...props} />
-  );
+export function ProductPackageCard(props: PackageCardLayoutProps) {
+  return <ProductPackageCardHero {...props} />;
 }
