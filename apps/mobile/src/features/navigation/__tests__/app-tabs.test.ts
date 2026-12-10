@@ -1,12 +1,46 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
+import React from "react";
+import { renderToString } from "react-dom/server";
 import {
   ADMIN_ROLE,
   PRODUCER_ROLE,
   ROLES,
   SCREEN_ACCESS,
   USER_ROLE,
+  type ScreenName,
 } from "@myself/shared";
+import { resetTabBadges, setTabBadge } from "../tab-badges";
 import { canRenderTabBar } from "../tab-gate";
+
+/**
+ * The platform's badge element renders nothing on its own (`Badge` is `() => null`; the web
+ * navigator reads its children out of the options it collects), so a server render needs a
+ * marker to say "the badge was rendered" and what it carried.
+ */
+mock.module("expo-router/unstable-native-tabs", () => ({
+  NativeTabs: {
+    Trigger: {
+      Badge: ({ children }: { children?: string }) =>
+        React.createElement("span", { "data-tab-badge": "" }, children),
+      Icon: () => null,
+      Label: ({ children }: { children?: string }) =>
+        React.createElement("span", null, children),
+    },
+  },
+}));
+
+const { tabBadgeElement } = await import("../tab-badge");
+const { useTabBadge } = await import("../tab-badges");
+
+/**
+ * What one trigger renders: the count its own tab published (`useTabBadge`), handed to the
+ * element builder `app-tabs` calls. A component here because the trigger cannot carry one:
+ * the platform filters a badge that is not a direct child, so `app-tabs` reads the counts for
+ * the whole catalogue before it maps the triggers.
+ */
+function TabBadgeProbe({ name }: { name: ScreenName }) {
+  return tabBadgeElement(useTabBadge(name));
+}
 
 /**
  * The gate in front of the tab navigator (S1, S2, T3).
@@ -71,5 +105,39 @@ describe("canRenderTabBar", () => {
     // frame.
     expect(canRenderTabBar([], null)).toBe(true);
     expect(canRenderTabBar([], "superuser")).toBe(true);
+  });
+});
+
+/**
+ * The badge a trigger draws, and nothing at zero (S2, T3).
+ *
+ * It reads the navigation layer's own registry, so a tab with no count and a tab whose count is
+ * zero are the same answer: no badge element at all. An empty badge would still be a dot the
+ * platform draws.
+ */
+describe("TabBadgeProbe", () => {
+  it("draws the published count of its own tab and nothing at zero", () => {
+    resetTabBadges();
+
+    expect(
+      renderToString(
+        React.createElement(TabBadgeProbe, { name: "barter-inbox" }),
+      ),
+    ).toBe("");
+
+    setTabBadge("barter-inbox", 2);
+    const badge = renderToString(
+      React.createElement(TabBadgeProbe, { name: "barter-inbox" }),
+    );
+
+    expect(badge).toContain('data-tab-badge=""');
+    expect(badge).toContain(">2<");
+
+    // A count belongs to the tab that published it, never to every trigger.
+    expect(
+      renderToString(React.createElement(TabBadgeProbe, { name: "practice" })),
+    ).toBe("");
+
+    resetTabBadges();
   });
 });

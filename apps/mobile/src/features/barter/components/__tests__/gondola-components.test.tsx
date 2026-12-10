@@ -353,6 +353,22 @@ describe("GondolaFilterBar declares the applied producer filter once", () => {
     ).toBeLessThan(html.indexOf('data-testid="gondola-filter-row"'));
   });
 
+  it("draws the applied chip in the fill the selected filters already use", () => {
+    const html = renderFilterBar("Naturaleza Viva");
+    const applied = backgroundColorOf(
+      elementTag(html, "gondola-producer-filter-active"),
+    );
+
+    // The oracle the retired card-layout chip used to provide: "applied" is not a private
+    // colour, it is the one a selected filter draws — and an idle chip draws neither.
+    expect(applied).toBe(
+      backgroundColorOf(elementTag(html, "gondola-filter-ALL")),
+    );
+    expect(applied).not.toBe(
+      backgroundColorOf(elementTag(html, "gondola-filter-ORGANIC")),
+    );
+  });
+
   it("shows no applied row while the gondola is unfiltered", () => {
     const html = renderFilterBar();
 

@@ -72,6 +72,13 @@ test.describe("Barter inbox: rejecting a received proposal", () => {
     );
 
     await page.goto("/barter-inbox?producerId=naturaleza-viva");
+
+    // The Trueques tab counts what the active producer still has to resolve. The proposal is
+    // pending and the producer is its target, so the bar's badge appears without the inbox
+    // being asked for a number: the bridge publishes the store's count.
+    const tradeTab = page.getByRole("tab", { name: "Trueques" });
+    await expect(tradeTab).toContainText("1", { timeout: 30000 });
+
     // The inbox is a tab now, so the gondola's panel stays mounted beside it and renders the
     // same producer header: the assertion scopes to the tab panel it means.
     await expect(
@@ -96,5 +103,8 @@ test.describe("Barter inbox: rejecting a received proposal", () => {
 
     // The rejected match offers no action any more.
     await expect(page.getByRole("button", { name: "Rechazar" })).toHaveCount(0);
+
+    // And the match is no longer pending, so the badge that counted it is gone.
+    await expect(tradeTab).not.toContainText("1");
   });
 });

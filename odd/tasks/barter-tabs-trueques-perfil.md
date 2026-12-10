@@ -3,10 +3,9 @@
 The trading surface becomes three tabs for a producer, the gondola keeps one card layout, and the
 unit of exchange is written from a single constant. Proof of concept: no backward compatibility.
 
-- **Status**: open
-
-T6, the pending-trade counter on the Trueques tab, is still ahead; this document closes when it
-lands.
+- **Completion & Delivery**: every task below is committed on `feat/barter-tabs-trueques`;
+  slices 1 and 2 were each reviewed and approved by the native review lane, and the pending-trade
+  badge closes the document.
 
 ## Specs
 

@@ -4,8 +4,13 @@ import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSession } from "@/context/session-context";
 import { typography } from "@/theme";
 import { NoTabAccessNotice } from "./no-tab-access-notice";
+import { tabBadgeElement } from "./tab-badge";
+import { useTabBadges } from "./tab-badges";
 import { canRenderTabBar } from "./tab-gate";
 import { TABS, visibleTabs } from "./tabs";
+
+/** The catalogue's order, read once: the badge list follows the same order. */
+const TAB_NAMES = TABS.map((tab) => tab.name);
 
 /**
  * The tab bar, built from the access catalogue instead of being written out per platform.
@@ -62,13 +67,19 @@ export function AppTabs() {
  * explanation instead of a crash.
  */
 function TabBar({ role }: { role: string | null }) {
+  // One badge read for the whole bar, in the catalogue's order, before the early return below
+  // so the hook count never depends on the role. A per-trigger component cannot read it
+  // instead: the platform only recognises a badge found as a **direct** child of the trigger,
+  // and a wrapper element is filtered out before the count is ever collected.
+  const badgeCounts = useTabBadges(TAB_NAMES);
+
   if (visibleTabs(role).length === 0) {
     return <NoTabAccessNotice />;
   }
 
   return (
     <NativeTabs labelStyle={{ fontSize: typography.caption1.fontSize }}>
-      {TABS.map((tab) => (
+      {TABS.map((tab, index) => (
         <NativeTabs.Trigger
           key={tab.name}
           name={tab.name}
@@ -76,6 +87,7 @@ function TabBar({ role }: { role: string | null }) {
         >
           <NativeTabs.Trigger.Icon {...tab.icon} />
           <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
+          {tabBadgeElement(badgeCounts[index])}
         </NativeTabs.Trigger>
       ))}
     </NativeTabs>

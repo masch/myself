@@ -84,6 +84,7 @@ export function GondolaFilterBar({
         {TYPE_OPTIONS.map((opt) => (
           <ChipButton
             key={opt.value}
+            testID={`gondola-filter-${opt.value}`}
             title={opt.label}
             variant={selectedType === opt.value ? "success" : "default"}
             onPress={() => onSelectType(opt.value)}
