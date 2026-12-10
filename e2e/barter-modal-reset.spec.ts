@@ -40,7 +40,9 @@ test.describe("E2E barter proposal modal reset on producer switch", () => {
       page
         .getByTestId("target-package-list")
         .getByRole("radio", { name: `Seleccionar ${name}` });
-    const submitProposal = page.getByRole("button", { name: "Enviar Match" });
+    const submitProposal = page.getByRole("button", {
+      name: "Enviar propuesta",
+    });
 
     // The modal searches the target's inventory, because a printed producer
     // ships up to 77 packages. The vermut is the 890th printed package, so the

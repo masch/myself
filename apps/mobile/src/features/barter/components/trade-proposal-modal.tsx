@@ -67,7 +67,7 @@ interface TradeProposalModalProps {
  * Narrowing must not move the operator's choice while it still matches (they
  * picked the fifth offer, and typing more should not silently send the first);
  * it only moves when the choice left the list, and then to the first offer still
- * visible, so "Enviar Match" can never submit an offer nobody can see.
+ * visible, so "Enviar propuesta" can never submit an offer nobody can see.
  */
 export function resolveSelectedOffer<T extends { id: string }>(
   visible: T[],
@@ -321,13 +321,13 @@ export function TradeProposalModal({
               style={styles.cancelBtn}
             />
             <AppButton
-              title="Enviar Match"
+              title="Enviar propuesta"
               variant="primary"
               disabled={!canSubmit}
               accessibilityLabel={
                 canSubmit
-                  ? "Enviar Match"
-                  : `Enviar Match no disponible: ${emptyError}`
+                  ? "Enviar propuesta"
+                  : `Enviar propuesta no disponible: ${emptyError}`
               }
               onPress={() => onConfirmProposal(targetDraft.lines)}
               style={styles.submitBtn}

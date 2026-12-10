@@ -36,7 +36,7 @@ test("the selector flags the producer that owes an answer", async ({
     })
     .click();
   await expect(page.getByTestId("target-package-list")).toBeVisible();
-  await page.getByRole("button", { name: "Enviar Match" }).click();
+  await page.getByRole("button", { name: "Enviar propuesta" }).click();
   // The sheet closes once the proposal is sent.
   await expect(page.getByTestId("target-package-list")).toHaveCount(0);
 
