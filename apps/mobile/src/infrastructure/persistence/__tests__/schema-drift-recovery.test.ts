@@ -61,6 +61,37 @@ async function createLegacyShapedDatabase(db: SQLiteDatabase): Promise<void> {
   `);
 }
 
+/** The one statement `forgetBundles` uses to release a bundle from the journal. */
+const JOURNAL_RELEASE = /DELETE\s+FROM\s+"__drizzle_migrations"/i;
+
+/**
+ * The real adapter with one switchable failure: `runAsync` throws while
+ * `state.failJournalRelease` is set and the statement is the journal release.
+ *
+ * That is the interruption the repair has to survive — the process dying, or the
+ * `DELETE` failing, between releasing the journal and dropping a table. It is the
+ * only way to place the cut at a chosen point instead of guessing at timing.
+ */
+function createInterruptibleAdapter(rawDb: Database): {
+  db: SQLiteDatabase;
+  state: { failJournalRelease: boolean };
+} {
+  const healthy = createExpoSqliteAdapter(rawDb);
+  const state = { failJournalRelease: false };
+
+  const db = {
+    ...healthy,
+    async runAsync(sql: string, params: any[] = []) {
+      if (state.failJournalRelease && JOURNAL_RELEASE.test(sql)) {
+        throw new Error("simulated interruption during the journal release");
+      }
+      return healthy.runAsync(sql, params);
+    },
+  } as unknown as SQLiteDatabase;
+
+  return { db, state };
+}
+
 describe("initDatabase schema drift recovery", () => {
   it("rebuilds a legacy-shaped local database so attributable reads work", async () => {
     const rawDb = new Database(":memory:");
@@ -133,6 +164,64 @@ describe("initDatabase schema drift recovery", () => {
     const users = await getUsers(db);
     expect(users.length).toBe(seeded + 1);
     expect(users.some((user) => user.id === userId)).toBe(true);
+
+    rawDb.close();
+  });
+
+  it("recovers on the next boot when the repair is interrupted before its tables are dropped", async () => {
+    const rawDb = new Database(":memory:");
+    const { db, state } = createInterruptibleAdapter(rawDb);
+
+    // The state a database written by an older build is in: its bundles are journaled
+    // as applied and one table predates the current baseline shape.
+    await initDatabase(db);
+    await db.execAsync("DROP TABLE reading_logs;");
+    await createLegacyShapedDatabase(db);
+    await db.runAsync(
+      "INSERT INTO reading_logs (id, reading_id, read_at) VALUES (?, ?, ?)",
+      ["legacy-log-1", "reading-1", "2024-01-01T00:00:00.000Z"],
+    );
+
+    state.failJournalRelease = true;
+
+    // Boot fails, as it must: a repair that could not finish is not reported as done.
+    let interruption: unknown;
+    try {
+      await initDatabase(db);
+    } catch (error) {
+      interruption = error;
+    }
+    expect(interruption).toBeInstanceOf(Error);
+    expect((interruption as Error).message).toContain(
+      "simulated interruption during the journal release",
+    );
+
+    // Nothing was dropped before the journal was released, so the repair left the
+    // database exactly as it found it — still repairable, still holding its rows.
+    expect(await columnNames(db, "reading_logs")).not.toContain("user_id");
+    expect(
+      await db.getFirstAsync<{ id: string }>(
+        "SELECT id FROM reading_logs WHERE id = ?",
+        ["legacy-log-1"],
+      ),
+    ).toEqual({ id: "legacy-log-1" });
+
+    // The next boot must converge. Releasing the journal *after* the drop would leave
+    // the drifted table gone and its bundle journaled as applied: no drift to detect,
+    // nothing to replay, and every query on the table failing until the app is reset.
+    state.failJournalRelease = false;
+    await initDatabase(db);
+
+    expect(await columnNames(db, "reading_logs")).toContain("user_id");
+    const logs = await db.getAllAsync<{ user_id: string | null }>(
+      "SELECT id, reading_id, read_at, user_id FROM reading_logs",
+    );
+    expect(logs.length).toBeGreaterThan(0);
+
+    const foreignKeys = await db.getFirstAsync<{ foreign_keys: number }>(
+      "PRAGMA foreign_keys",
+    );
+    expect(foreignKeys?.foreign_keys).toBe(1);
 
     rawDb.close();
   });

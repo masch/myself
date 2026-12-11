@@ -30,6 +30,9 @@ upgrade path from the retired migration chain is built.
 - **S7.** `foreign_keys` returns to `ON` after the drop, including when a `DROP` throws midway.
 - **S8.** Local rows this build cannot read are lost. Server-owned identity is not: the session token
   lives outside SQLite and the signed-in user is mirrored back on the next screen mount.
+- **S9.** The repair is crash-safe: an interruption at any point converges on the next boot. The
+  journal rows are released before the tables are dropped, because the reverse order leaves a
+  missing table journaled as applied, which no later boot can detect or repair.
 
 ## Tasks
 
@@ -53,3 +56,8 @@ upgrade path from the retired migration chain is built.
   rebuilt" notice; `console.warn` stays as the only trace (S4).
 - **L7.** User: «issue y pr?» — delivery authorized: issue #187, branch
   `fix/schema-drift-boot-recovery`, this document, and a PR against `main`.
+- **L8.** External review of PR #188 (CodeRabbit, Major) found the repair released the journal
+  after dropping the tables: a kill or a throw in that window left `reading_logs` gone while its
+  bundle stayed journaled as applied, so every later boot skipped the replay — a permanent boot
+  failure (S9). Fixed by inverting the order, with a test that simulates the interrupted boot and
+  requires the next one to converge. User: «pero el review de coderabbit?».

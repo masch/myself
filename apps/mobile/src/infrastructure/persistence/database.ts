@@ -120,6 +120,10 @@ async function forgetBundles(
  * happens before any screen mounts, so there is no concurrent sync or query to lose.
  * Server-owned identity is unaffected — the session token lives outside SQLite and the
  * signed-in user is mirrored back on the next screen mount.
+ *
+ * The journal is released *before* anything is dropped (see the comment at the call
+ * site): the repair has two steps and either of them can be interrupted, so the order is
+ * what makes every interruption recoverable.
  */
 export async function initDatabase(db: SQLiteDatabase) {
   if (Platform.OS !== "web") {
@@ -138,11 +142,24 @@ export async function initDatabase(db: SQLiteDatabase) {
         )
         .join("; ")}). Rebuilding only the drifted tables.`,
     );
+    // The journal is released *before* the tables are dropped, and the order is a crash
+    // guarantee, not a style choice: do not tidy it back.
+    //
+    // Interrupted before the release → nothing was dropped and the journal is intact, so
+    // the next boot detects the same drift and retries the repair.
+    // Interrupted between the release and the last `DROP` → the bundle is no longer
+    // journaled as applied, so the next boot replays the idempotent baseline (recreating
+    // whatever was dropped) and the drift check still flags any table left behind.
+    // Reversed, a kill or a throw between the last `DROP` and the release leaves the
+    // drifted table *gone* while its bundle is still journaled as applied: the next boot
+    // finds no drift (`detectSchemaDrift` only inspects tables that exist), `runMigrations`
+    // skips the journaled bundle, and the missing table fails every query on every boot —
+    // a permanent boot failure, worse than the one this repair exists to fix.
+    await forgetBundles(db, MIGRATION_BUNDLES);
     await dropSchemaObjects(
       db,
       drift.map(({ table }) => table),
     );
-    await forgetBundles(db, MIGRATION_BUNDLES);
   }
 
   // 1. Apply shared domain migrations (auth, authors, readings, tasks, reflections)
