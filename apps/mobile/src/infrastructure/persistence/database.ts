@@ -103,6 +103,40 @@ async function forgetBundles(
 }
 
 /**
+ * The message of a thrown value, so a wrapped boot failure never loses what was thrown.
+ */
+function failureMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * Runs one phase of a boot and names it when it fails.
+ *
+ * On web the driver hides which statement broke: `runAsync`, `getFirstAsync` and
+ * `getAllAsync` step the statement and finalize it in a `finally`, and expo-sqlite
+ * throws `Error finalizing statement` from the finalize when the step failed — the
+ * real error replaces nothing and is simply lost. `execAsync` is worse: it delegates
+ * to `sqlite3.exec`, which reports `SQLITE_OK` whatever the statement did, so a
+ * failing `DROP` or `CREATE` inside `runMigrations` is silent. A boot failure on a
+ * deployed build therefore reported the same opaque message from every phase.
+ *
+ * The label is added here, while the phase is still known. The message starts with
+ * `[<label>]` and the original error is kept as `cause`: nothing is swallowed, no
+ * statement is retried, and the phase order is untouched — only the report changes.
+ * Labels are stable and greppable (`[initDatabase:apply-seed]`, `[resetDatabase:drop-all]`).
+ */
+async function withBootPhase<T>(
+  label: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (cause) {
+    throw new Error(`[${label}] ${failureMessage(cause)}`, { cause });
+  }
+}
+
+/**
  * Initializes database schema with UUID keys, foreign keys, and seed data.
  *
  * A local database written by an older build cannot be migrated forward: the shared
@@ -124,15 +158,25 @@ async function forgetBundles(
  * The journal is released *before* anything is dropped (see the comment at the call
  * site): the repair has two steps and either of them can be interrupted, so the order is
  * what makes every interruption recoverable.
+ *
+ * Every phase runs through {@link withBootPhase}, so a failure names the phase it came
+ * from; that label is the only diagnosis a deployed build can report.
  */
 export async function initDatabase(db: SQLiteDatabase) {
   if (Platform.OS !== "web") {
-    await db.execAsync("PRAGMA journal_mode = WAL;");
+    await withBootPhase("initDatabase:journal-mode", () =>
+      db.execAsync("PRAGMA journal_mode = WAL;"),
+    );
   }
 
-  await db.execAsync("PRAGMA foreign_keys = ON;");
+  await withBootPhase("initDatabase:foreign-keys", () =>
+    db.execAsync("PRAGMA foreign_keys = ON;"),
+  );
 
-  const drift = await detectSchemaDrift(db, MIGRATION_BUNDLES);
+  const drift = await withBootPhase("initDatabase:detect-drift", () =>
+    detectSchemaDrift(db, MIGRATION_BUNDLES),
+  );
+
   if (drift.length > 0) {
     console.warn(
       `[initDatabase] local schema does not match this build (${drift
@@ -155,21 +199,29 @@ export async function initDatabase(db: SQLiteDatabase) {
     // finds no drift (`detectSchemaDrift` only inspects tables that exist), `runMigrations`
     // skips the journaled bundle, and the missing table fails every query on every boot —
     // a permanent boot failure, worse than the one this repair exists to fix.
-    await forgetBundles(db, MIGRATION_BUNDLES);
-    await dropSchemaObjects(
-      db,
-      drift.map(({ table }) => table),
+    await withBootPhase("initDatabase:forget-bundles", () =>
+      forgetBundles(db, MIGRATION_BUNDLES),
+    );
+    await withBootPhase("initDatabase:drop-drift", () =>
+      dropSchemaObjects(
+        db,
+        drift.map(({ table }) => table),
+      ),
     );
   }
 
   // 1. Apply shared domain migrations (auth, authors, readings, tasks, reflections)
-  await runMigrations(db, SHARED_MIGRATIONS);
+  await withBootPhase("initDatabase:apply-shared-migrations", () =>
+    runMigrations(db, SHARED_MIGRATIONS),
+  );
 
   // 2. Apply mobile local infrastructure migrations (sync_outbox)
-  await runMigrations(db, MOBILE_MIGRATIONS);
+  await withBootPhase("initDatabase:apply-mobile-migrations", () =>
+    runMigrations(db, MOBILE_MIGRATIONS),
+  );
 
   // Populate seed data
-  await seedDatabase(db);
+  await withBootPhase("initDatabase:apply-seed", () => seedDatabase(db));
 }
 
 /**
@@ -192,9 +244,11 @@ export async function resetDatabase(db: SQLiteDatabase): Promise<void> {
   // the next boot keeps working and the reset can simply be retried.
   // Interrupted during the drops → the journal is already empty, so the next boot
   // replays the idempotent baseline, which recreates whatever is missing.
-  await forgetBundles(db, MIGRATION_BUNDLES);
-  await dropSchemaObjects(db);
-  await initDatabase(db);
+  await withBootPhase("resetDatabase:forget-bundles", () =>
+    forgetBundles(db, MIGRATION_BUNDLES),
+  );
+  await withBootPhase("resetDatabase:drop-all", () => dropSchemaObjects(db));
+  await withBootPhase("resetDatabase:init", () => initDatabase(db));
 }
 
 /**

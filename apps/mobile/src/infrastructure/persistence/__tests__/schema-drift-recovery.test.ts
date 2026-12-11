@@ -145,7 +145,10 @@ function createResetInterruptingAdapter(
  * `DELETE` failing, between releasing the journal and dropping a table. It is the
  * only way to place the cut at a chosen point instead of guessing at timing.
  */
-function createInterruptibleAdapter(rawDb: Database): {
+function createInterruptibleAdapter(
+  rawDb: Database,
+  failureMessage = "simulated interruption during the journal release",
+): {
   db: SQLiteDatabase;
   state: { failJournalRelease: boolean };
 } {
@@ -156,7 +159,7 @@ function createInterruptibleAdapter(rawDb: Database): {
     ...healthy,
     async runAsync(sql: string, params: any[] = []) {
       if (state.failJournalRelease && JOURNAL_RELEASE.test(sql)) {
-        throw new Error("simulated interruption during the journal release");
+        throw new Error(failureMessage);
       }
       return healthy.runAsync(sql, params);
     },
@@ -295,6 +298,74 @@ describe("initDatabase schema drift recovery", () => {
       "PRAGMA foreign_keys",
     );
     expect(foreignKeys?.foreign_keys).toBe(1);
+
+    rawDb.close();
+  });
+
+  it("names the boot phase that failed and keeps the original error as cause", async () => {
+    const rawDb = new Database(":memory:");
+    const { db, state } = createInterruptibleAdapter(
+      rawDb,
+      "simulated step failure on the journal statement",
+    );
+
+    // The state a database written by an older build is in: the bundles are journaled
+    // as applied and one table predates the current baseline, so the repair runs and
+    // its first step is the journal release.
+    await initDatabase(db);
+    await db.execAsync("DROP TABLE reading_logs;");
+    await createLegacyShapedDatabase(db);
+
+    state.failJournalRelease = true;
+
+    let failure: unknown;
+    try {
+      await initDatabase(db);
+    } catch (error) {
+      failure = error;
+    }
+
+    // The phase is named in the message because that is all the deployed build can
+    // report: on web the driver masks the failing statement as `Error finalizing
+    // statement`, so without this label no boot failure says where it came from.
+    expect(failure).toBeInstanceOf(Error);
+    const bootFailure = failure as Error;
+    expect(bootFailure.message).toBe(
+      "[initDatabase:forget-bundles] simulated step failure on the journal statement",
+    );
+    // The original error survives as `cause`, so the masking is diagnosable instead of
+    // being replaced by the label.
+    expect(bootFailure.cause).toBeInstanceOf(Error);
+    expect((bootFailure.cause as Error).message).toBe(
+      "simulated step failure on the journal statement",
+    );
+
+    rawDb.close();
+  });
+
+  it("names the reset phase that failed when the reset throws", async () => {
+    const rawDb = new Database(":memory:");
+    const db = createExpoSqliteAdapter(rawDb);
+
+    await initDatabase(db);
+
+    let failure: unknown;
+    try {
+      await resetDatabase(createResetInterruptingAdapter(rawDb, 1));
+    } catch (error) {
+      failure = error;
+    }
+
+    // `resetDatabase` runs phases of its own before it delegates to `initDatabase`,
+    // so a failure in one of them has to say which one instead of blaming the boot.
+    expect(failure).toBeInstanceOf(Error);
+    const resetFailure = failure as Error;
+    expect(resetFailure.message).toBe(
+      "[resetDatabase:drop-all] simulated interruption during the reset drop",
+    );
+    expect((resetFailure.cause as Error).message).toBe(
+      "simulated interruption during the reset drop",
+    );
 
     rawDb.close();
   });

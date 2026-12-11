@@ -65,3 +65,10 @@ upgrade path from the retired migration chain is built.
   (pre-existing): its unscoped drop walks `sqlite_master` order, so a cut mid-drop could leave
   tables missing while both bundles stayed journaled, which no later boot repairs. Extended S9 to
   cover it and fixed it in the same PR at the user's decision ("arreglarlo en este PR").
+- **L10.** The deployed preview built from this branch shows `Error: Error finalizing statement` on a
+  legacy OPFS database. Verified cause of the _message_: `expo-sqlite/web/worker.ts:301` throws it
+  when `sqlite3.finalize` returns the statement's sticky step error, and `runAsync`/`getAllAsync`
+  finalize in a `finally`, so the real error is replaced; `execAsync` (every DDL here) returns
+  `SQLITE_OK` regardless of a step failure. The boot now labels its phase so the deployed build
+  reports where it failed; the underlying trigger is still unknown and is not reproducible with
+  `bun test`, which has no finalize path.
