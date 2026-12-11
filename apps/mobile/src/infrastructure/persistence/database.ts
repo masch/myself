@@ -176,6 +176,23 @@ export async function initDatabase(db: SQLiteDatabase) {
  * Drops all user tables/views and completely re-initializes migrations and seed data.
  */
 export async function resetDatabase(db: SQLiteDatabase): Promise<void> {
+  // The journal is released *before* anything is dropped, and the order is a crash
+  // guarantee, not a style choice: do not tidy it back.
+  //
+  // The drop below is unscoped, so it walks `sqlite_master` in creation order and the
+  // journal table is only one of the objects it reaches — nothing guarantees it comes
+  // first. A recovery that recreates `__drizzle_migrations` leaves it *after* every
+  // table, and an interruption in the middle then leaves tables gone while both bundles
+  // are still journaled as applied: the next boot finds no drift (`detectSchemaDrift`
+  // only inspects tables that exist), `runMigrations` skips the journaled bundles, and
+  // `seedDatabase` throws `no such table` on every boot — unrecoverable in-app, because
+  // the reset control lives behind a home screen that cannot load.
+  //
+  // Interrupted before the release → nothing was dropped and the journal is intact, so
+  // the next boot keeps working and the reset can simply be retried.
+  // Interrupted during the drops → the journal is already empty, so the next boot
+  // replays the idempotent baseline, which recreates whatever is missing.
+  await forgetBundles(db, MIGRATION_BUNDLES);
   await dropSchemaObjects(db);
   await initDatabase(db);
 }

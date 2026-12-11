@@ -61,3 +61,7 @@ upgrade path from the retired migration chain is built.
   bundle stayed journaled as applied, so every later boot skipped the replay — a permanent boot
   failure (S9). Fixed by inverting the order, with a test that simulates the interrupted boot and
   requires the next one to converge. User: «pero el review de coderabbit?».
+- **L9.** An independent verifier found `resetDatabase` carried the same interruption hazard
+  (pre-existing): its unscoped drop walks `sqlite_master` order, so a cut mid-drop could leave
+  tables missing while both bundles stayed journaled, which no later boot repairs. Extended S9 to
+  cover it and fixed it in the same PR at the user's decision ("arreglarlo en este PR").

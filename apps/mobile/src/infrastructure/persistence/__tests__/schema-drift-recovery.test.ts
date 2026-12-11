@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type SQLiteDatabase } from "expo-sqlite";
-import { addUser, getUsers, initDatabase } from "../database";
+import { SHARED_MIGRATIONS } from "@myself/shared";
+import { addUser, getUsers, initDatabase, resetDatabase } from "../database";
+import { MOBILE_MIGRATIONS } from "../migrations";
+import { type MigrationBundle } from "../migrator";
 
 function createExpoSqliteAdapter(rawDb: Database): SQLiteDatabase {
   return {
@@ -63,6 +66,76 @@ async function createLegacyShapedDatabase(db: SQLiteDatabase): Promise<void> {
 
 /** The one statement `forgetBundles` uses to release a bundle from the journal. */
 const JOURNAL_RELEASE = /DELETE\s+FROM\s+"__drizzle_migrations"/i;
+
+/** Every bundle tag this build journals, derived from the bundles themselves. */
+const BUNDLE_TAGS: MigrationBundle[] = [SHARED_MIGRATIONS, MOBILE_MIGRATIONS];
+
+function bundleTags(): string[] {
+  return BUNDLE_TAGS.flatMap((bundle) =>
+    bundle.journal.entries.map((entry) => entry.tag),
+  ).sort();
+}
+
+/**
+ * Moves `__drizzle_migrations` to the end of `sqlite_master` order.
+ *
+ * `sqlite_master` lists objects in creation order, so an unscoped drop walks the
+ * tables first and the journal last. A recovery that recreates the journal table
+ * (which is what happened on the branch that reproduced this) leaves it in exactly
+ * this position, and the interruption then lands after the tables are gone.
+ */
+async function moveJournalToEndOfSchema(db: SQLiteDatabase): Promise<void> {
+  const journalRows = await db.getAllAsync<{
+    hash: string;
+    created_at: number | null;
+  }>('SELECT hash, created_at FROM "__drizzle_migrations"');
+
+  await db.execAsync('DROP TABLE "__drizzle_migrations";');
+  // The exact definition `runMigrations` creates.
+  await db.execAsync(`
+    CREATE TABLE "__drizzle_migrations" (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hash TEXT NOT NULL,
+      created_at NUMERIC
+    );
+  `);
+
+  for (const row of journalRows) {
+    await db.runAsync(
+      'INSERT INTO "__drizzle_migrations" (hash, created_at) VALUES (?, ?)',
+      [row.hash, row.created_at],
+    );
+  }
+}
+
+/**
+ * The real adapter with the cut placed at a chosen `DROP` of the reset.
+ *
+ * The process dying mid-reset is not something a test can schedule, so the failure
+ * is injected at the statement boundary instead: the first `DROP` succeeds and the
+ * second throws, which is the state the reset is left in when the process is killed
+ * partway through dropping the tables.
+ */
+function createResetInterruptingAdapter(
+  rawDb: Database,
+  failOnDrop: number,
+): SQLiteDatabase {
+  const healthy = createExpoSqliteAdapter(rawDb);
+  let drops = 0;
+
+  return {
+    ...healthy,
+    async execAsync(sql: string) {
+      if (/^\s*DROP\s+(TABLE|VIEW)\s/i.test(sql)) {
+        drops += 1;
+        if (drops === failOnDrop) {
+          throw new Error("simulated interruption during the reset drop");
+        }
+      }
+      return healthy.execAsync(sql);
+    },
+  } as unknown as SQLiteDatabase;
+}
 
 /**
  * The real adapter with one switchable failure: `runAsync` throws while
@@ -222,6 +295,71 @@ describe("initDatabase schema drift recovery", () => {
       "PRAGMA foreign_keys",
     );
     expect(foreignKeys?.foreign_keys).toBe(1);
+
+    rawDb.close();
+  });
+
+  it("recovers on the next boot when a reset is interrupted while dropping tables", async () => {
+    const rawDb = new Database(":memory:");
+    const db = createExpoSqliteAdapter(rawDb);
+
+    await initDatabase(db);
+    await moveJournalToEndOfSchema(db);
+
+    // The premise of the test: the journal table is created after every other one, so
+    // an unscoped drop reaches it last and cannot be relied on to release the journal
+    // before the tables are gone.
+    const order = await db.getAllAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
+    );
+    expect(order.at(-1)?.name).toBe("__drizzle_migrations");
+    expect(
+      (
+        await db.getAllAsync<{ hash: string }>(
+          'SELECT hash FROM "__drizzle_migrations"',
+        )
+      )
+        .map((row) => row.hash)
+        .sort(),
+    ).toEqual(bundleTags());
+
+    // The reset dies on the second drop: the first table is already gone and the
+    // journal table has not been reached yet.
+    let interruption: unknown;
+    try {
+      await resetDatabase(createResetInterruptingAdapter(rawDb, 2));
+    } catch (error) {
+      interruption = error;
+    }
+    expect(interruption).toBeInstanceOf(Error);
+    expect((interruption as Error).message).toContain(
+      "simulated interruption during the reset drop",
+    );
+
+    // The next boot is the only repair the person using the app can reach: the reset
+    // control lives behind a home screen that cannot load. It must converge instead of
+    // failing every query on every boot.
+    await initDatabase(db);
+
+    const readings = await db.getFirstAsync<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM meditation_readings",
+    );
+    expect(readings?.count).toBeGreaterThan(0);
+
+    const foreignKeys = await db.getFirstAsync<{ foreign_keys: number }>(
+      "PRAGMA foreign_keys",
+    );
+    expect(foreignKeys?.foreign_keys).toBe(1);
+
+    expect(
+      (
+        await db.getAllAsync<{ hash: string }>(
+          'SELECT hash FROM "__drizzle_migrations"',
+        )
+      )
+        .map((row) => row.hash)
+        .sort(),
+    ).toEqual(bundleTags());
 
     rawDb.close();
   });
