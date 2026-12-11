@@ -19,7 +19,8 @@ import {
 import { seedDatabase } from "./seed";
 import { mapUserRow, type RawUserRecord } from "./mappers/user.mapper";
 import { MOBILE_MIGRATIONS } from "./migrations";
-import { runMigrations } from "./migrator";
+import { runMigrations, type MigrationBundle } from "./migrator";
+import { detectSchemaDrift } from "./schema-shape";
 
 export { generateUUID };
 export type {
@@ -33,8 +34,92 @@ export type {
   MeditationReadingWithAuthor,
 };
 
+/** Every migration bundle the local database is built from. */
+const MIGRATION_BUNDLES: MigrationBundle[] = [
+  SHARED_MIGRATIONS,
+  MOBILE_MIGRATIONS,
+];
+
+/**
+ * Drops the given tables and views, or every one this database owns when `only` is
+ * omitted.
+ *
+ * Scoping is the point: only a table this build cannot read may be rebuilt, so a
+ * drifted table can never take a healthy one's rows with it. Foreign keys are
+ * disabled for the drop and re-enabled in a `finally`: a failure halfway through
+ * must not leave the connection able to write orphans.
+ */
+async function dropSchemaObjects(
+  db: SQLiteDatabase,
+  only?: readonly string[],
+): Promise<void> {
+  await db.execAsync("PRAGMA foreign_keys = OFF;");
+
+  try {
+    const entities = await db.getAllAsync<{ name: string; type: string }>(
+      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%';",
+    );
+    const wanted = only ? new Set(only) : null;
+
+    for (const entity of entities) {
+      if (wanted && !wanted.has(entity.name)) continue;
+
+      if (entity.type === "view") {
+        await db.execAsync(`DROP VIEW IF EXISTS "${entity.name}";`);
+      } else if (entity.type === "table") {
+        await db.execAsync(`DROP TABLE IF EXISTS "${entity.name}";`);
+      }
+    }
+  } finally {
+    await db.execAsync("PRAGMA foreign_keys = ON;");
+  }
+}
+
+/**
+ * Makes the given bundles apply again on the next `runMigrations`.
+ *
+ * A bundle is journaled as one unit, so a dropped table needs its bundle replayed.
+ * That is safe because every bundled statement is `CREATE ... IF NOT EXISTS`: the
+ * replay recreates what is missing and leaves every other table and its rows alone.
+ */
+async function forgetBundles(
+  db: SQLiteDatabase,
+  bundles: readonly MigrationBundle[],
+): Promise<void> {
+  const released = await db.getAllAsync<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations';",
+  );
+  if (released.length === 0) return;
+
+  const tags = bundles.flatMap((bundle) =>
+    bundle.journal.entries.map((entry) => entry.tag),
+  );
+  if (tags.length === 0) return;
+
+  await db.runAsync(
+    `DELETE FROM "__drizzle_migrations" WHERE hash IN (${tags.map(() => "?").join(", ")})`,
+    tags,
+  );
+}
+
 /**
  * Initializes database schema with UUID keys, foreign keys, and seed data.
+ *
+ * A local database written by an older build cannot be migrated forward: the shared
+ * schema is one `CREATE TABLE IF NOT EXISTS` baseline and the retired incremental
+ * chain has no upgrade path (`SHARED_MIGRATIONS`). Such a database therefore keeps
+ * its old shape, and the next migration that touches a new column throws
+ * `no such column` during boot — on web the OPFS database outlives the deploy, so the
+ * app opens broken and every retry fails the same way, with no reachable way out.
+ *
+ * The shape is checked *before* the migrations run, against the migration SQL itself
+ * (`detectSchemaDrift`), because the failure happens inside the migration, not at the
+ * first query. Only the tables that are reported drifted are dropped and rebuilt: a
+ * table missing a column this build needs is unreadable by this build, but every other
+ * table and its rows stay untouched, and a healthy database is never rebuilt. Boot
+ * happens before any screen mounts, so there is no concurrent sync or query to lose.
+ * Server-owned identity is unaffected — the session token lives outside SQLite and the
+ * signed-in user is mirrored back on the next screen mount.
  */
 export async function initDatabase(db: SQLiteDatabase) {
   if (Platform.OS !== "web") {
@@ -42,6 +127,23 @@ export async function initDatabase(db: SQLiteDatabase) {
   }
 
   await db.execAsync("PRAGMA foreign_keys = ON;");
+
+  const drift = await detectSchemaDrift(db, MIGRATION_BUNDLES);
+  if (drift.length > 0) {
+    console.warn(
+      `[initDatabase] local schema does not match this build (${drift
+        .map(
+          ({ table, missingColumns }) =>
+            `${table}: ${missingColumns.join(", ")}`,
+        )
+        .join("; ")}). Rebuilding only the drifted tables.`,
+    );
+    await dropSchemaObjects(
+      db,
+      drift.map(({ table }) => table),
+    );
+    await forgetBundles(db, MIGRATION_BUNDLES);
+  }
 
   // 1. Apply shared domain migrations (auth, authors, readings, tasks, reflections)
   await runMigrations(db, SHARED_MIGRATIONS);
@@ -57,21 +159,7 @@ export async function initDatabase(db: SQLiteDatabase) {
  * Drops all user tables/views and completely re-initializes migrations and seed data.
  */
 export async function resetDatabase(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync("PRAGMA foreign_keys = OFF;");
-
-  const entities = await db.getAllAsync<{ name: string; type: string }>(
-    "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%';",
-  );
-
-  for (const entity of entities) {
-    if (entity.type === "view") {
-      await db.execAsync(`DROP VIEW IF EXISTS "${entity.name}";`);
-    } else if (entity.type === "table") {
-      await db.execAsync(`DROP TABLE IF EXISTS "${entity.name}";`);
-    }
-  }
-
-  await db.execAsync("PRAGMA foreign_keys = ON;");
+  await dropSchemaObjects(db);
   await initDatabase(db);
 }
 
