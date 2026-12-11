@@ -1,13 +1,11 @@
-import React, { useState } from "react";
-import { View, StyleSheet, Modal, ScrollView } from "react-native";
-import { Card, ThemedText, AppButton, Badge } from "@/components";
+import { AppButton, Badge, Card, ThemedText } from "@/components";
 import {
   colors,
   fontWeights,
   layout,
   lineHeights,
-  spacing,
   radius,
+  spacing,
 } from "@/theme";
 import {
   EXCHANGE_UNIT,
@@ -15,8 +13,8 @@ import {
   type TradeLine,
   type TradeMatch,
 } from "@myself/shared";
-import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
-import { packagingLabel } from "../product-card-copy";
+import { useState } from "react";
+import { Modal, ScrollView, StyleSheet, View } from "react-native";
 import {
   addCartLine,
   cartTotal,
@@ -25,6 +23,8 @@ import {
   setCartLineUnits,
   type CartDraft,
 } from "../cart-draft";
+import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
+import { packagingLabel } from "../product-card-copy";
 
 /**
  * The target's answer to a request: it accepts by building the offered cart.
@@ -174,8 +174,7 @@ export function OfferBuilderModal({
               </View>
             </Card>
             <ThemedText variant="headline" style={styles.sectionTitle}>
-              Elegí qué querés de {requesterName ?? "el solicitante"} (1{" "}
-              {EXCHANGE_UNIT} por paquete):
+              Elegí qué querés de {requesterName ?? "el solicitante"}
             </ThemedText>
 
             {candidates.length === 0 ? (

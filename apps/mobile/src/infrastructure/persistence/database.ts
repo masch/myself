@@ -19,7 +19,8 @@ import {
 import { seedDatabase } from "./seed";
 import { mapUserRow, type RawUserRecord } from "./mappers/user.mapper";
 import { MOBILE_MIGRATIONS } from "./migrations";
-import { runMigrations } from "./migrator";
+import { runMigrations, type MigrationBundle } from "./migrator";
+import { detectSchemaDrift } from "./schema-shape";
 
 export { generateUUID };
 export type {
@@ -33,46 +34,221 @@ export type {
   MeditationReadingWithAuthor,
 };
 
+/** Every migration bundle the local database is built from. */
+const MIGRATION_BUNDLES: MigrationBundle[] = [
+  SHARED_MIGRATIONS,
+  MOBILE_MIGRATIONS,
+];
+
+/**
+ * Drops the given tables and views, or every one this database owns when `only` is
+ * omitted.
+ *
+ * Scoping is the point: only a table this build cannot read may be rebuilt, so a
+ * drifted table can never take a healthy one's rows with it. Foreign keys are
+ * disabled for the drop and re-enabled in a `finally`: a failure halfway through
+ * must not leave the connection able to write orphans.
+ */
+async function dropSchemaObjects(
+  db: SQLiteDatabase,
+  only?: readonly string[],
+): Promise<void> {
+  await db.execAsync("PRAGMA foreign_keys = OFF;");
+
+  try {
+    const entities = await db.getAllAsync<{ name: string; type: string }>(
+      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%';",
+    );
+    const wanted = only ? new Set(only) : null;
+
+    for (const entity of entities) {
+      if (wanted && !wanted.has(entity.name)) continue;
+
+      if (entity.type === "view") {
+        await db.execAsync(`DROP VIEW IF EXISTS "${entity.name}";`);
+      } else if (entity.type === "table") {
+        await db.execAsync(`DROP TABLE IF EXISTS "${entity.name}";`);
+      }
+    }
+  } finally {
+    await db.execAsync("PRAGMA foreign_keys = ON;");
+  }
+}
+
+/**
+ * Makes the given bundles apply again on the next `runMigrations`.
+ *
+ * A bundle is journaled as one unit, so a dropped table needs its bundle replayed.
+ * That is safe because every bundled statement is `CREATE ... IF NOT EXISTS`: the
+ * replay recreates what is missing and leaves every other table and its rows alone.
+ */
+async function forgetBundles(
+  db: SQLiteDatabase,
+  bundles: readonly MigrationBundle[],
+): Promise<void> {
+  const released = await db.getAllAsync<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations';",
+  );
+  if (released.length === 0) return;
+
+  const tags = bundles.flatMap((bundle) =>
+    bundle.journal.entries.map((entry) => entry.tag),
+  );
+  if (tags.length === 0) return;
+
+  await db.runAsync(
+    `DELETE FROM "__drizzle_migrations" WHERE hash IN (${tags.map(() => "?").join(", ")})`,
+    tags,
+  );
+}
+
+/**
+ * The message of a thrown value, so a wrapped boot failure never loses what was thrown.
+ */
+function failureMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * Runs one phase of a boot and names it when it fails.
+ *
+ * On web the driver hides which statement broke: `runAsync`, `getFirstAsync` and
+ * `getAllAsync` step the statement and finalize it in a `finally`, and expo-sqlite
+ * throws `Error finalizing statement` from the finalize when the step failed — the
+ * real error replaces nothing and is simply lost. `execAsync` is worse: it delegates
+ * to `sqlite3.exec`, which reports `SQLITE_OK` whatever the statement did, so a
+ * failing `DROP` or `CREATE` inside `runMigrations` is silent. A boot failure on a
+ * deployed build therefore reported the same opaque message from every phase.
+ *
+ * The label is added here, while the phase is still known. The message starts with
+ * `[<label>]` and the original error is kept as `cause`: nothing is swallowed, no
+ * statement is retried, and the phase order is untouched — only the report changes.
+ * Labels are stable and greppable (`[initDatabase:apply-seed]`, `[resetDatabase:drop-all]`).
+ */
+async function withBootPhase<T>(
+  label: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (cause) {
+    throw new Error(`[${label}] ${failureMessage(cause)}`, { cause });
+  }
+}
+
 /**
  * Initializes database schema with UUID keys, foreign keys, and seed data.
+ *
+ * A local database written by an older build cannot be migrated forward: the shared
+ * schema is one `CREATE TABLE IF NOT EXISTS` baseline and the retired incremental
+ * chain has no upgrade path (`SHARED_MIGRATIONS`). Such a database therefore keeps
+ * its old shape, and the next migration that touches a new column throws
+ * `no such column` during boot — on web the OPFS database outlives the deploy, so the
+ * app opens broken and every retry fails the same way, with no reachable way out.
+ *
+ * The shape is checked *before* the migrations run, against the migration SQL itself
+ * (`detectSchemaDrift`), because the failure happens inside the migration, not at the
+ * first query. Only the tables that are reported drifted are dropped and rebuilt: a
+ * table missing a column this build needs is unreadable by this build, but every other
+ * table and its rows stay untouched, and a healthy database is never rebuilt. Boot
+ * happens before any screen mounts, so there is no concurrent sync or query to lose.
+ * Server-owned identity is unaffected — the session token lives outside SQLite and the
+ * signed-in user is mirrored back on the next screen mount.
+ *
+ * The journal is released *before* anything is dropped (see the comment at the call
+ * site): the repair has two steps and either of them can be interrupted, so the order is
+ * what makes every interruption recoverable.
+ *
+ * Every phase runs through {@link withBootPhase}, so a failure names the phase it came
+ * from; that label is the only diagnosis a deployed build can report.
  */
 export async function initDatabase(db: SQLiteDatabase) {
   if (Platform.OS !== "web") {
-    await db.execAsync("PRAGMA journal_mode = WAL;");
+    await withBootPhase("initDatabase:journal-mode", () =>
+      db.execAsync("PRAGMA journal_mode = WAL;"),
+    );
   }
 
-  await db.execAsync("PRAGMA foreign_keys = ON;");
+  await withBootPhase("initDatabase:foreign-keys", () =>
+    db.execAsync("PRAGMA foreign_keys = ON;"),
+  );
+
+  const drift = await withBootPhase("initDatabase:detect-drift", () =>
+    detectSchemaDrift(db, MIGRATION_BUNDLES),
+  );
+
+  if (drift.length > 0) {
+    console.warn(
+      `[initDatabase] local schema does not match this build (${drift
+        .map(
+          ({ table, missingColumns }) =>
+            `${table}: ${missingColumns.join(", ")}`,
+        )
+        .join("; ")}). Rebuilding only the drifted tables.`,
+    );
+    // The journal is released *before* the tables are dropped, and the order is a crash
+    // guarantee, not a style choice: do not tidy it back.
+    //
+    // Interrupted before the release → nothing was dropped and the journal is intact, so
+    // the next boot detects the same drift and retries the repair.
+    // Interrupted between the release and the last `DROP` → the bundle is no longer
+    // journaled as applied, so the next boot replays the idempotent baseline (recreating
+    // whatever was dropped) and the drift check still flags any table left behind.
+    // Reversed, a kill or a throw between the last `DROP` and the release leaves the
+    // drifted table *gone* while its bundle is still journaled as applied: the next boot
+    // finds no drift (`detectSchemaDrift` only inspects tables that exist), `runMigrations`
+    // skips the journaled bundle, and the missing table fails every query on every boot —
+    // a permanent boot failure, worse than the one this repair exists to fix.
+    await withBootPhase("initDatabase:forget-bundles", () =>
+      forgetBundles(db, MIGRATION_BUNDLES),
+    );
+    await withBootPhase("initDatabase:drop-drift", () =>
+      dropSchemaObjects(
+        db,
+        drift.map(({ table }) => table),
+      ),
+    );
+  }
 
   // 1. Apply shared domain migrations (auth, authors, readings, tasks, reflections)
-  await runMigrations(db, SHARED_MIGRATIONS);
+  await withBootPhase("initDatabase:apply-shared-migrations", () =>
+    runMigrations(db, SHARED_MIGRATIONS),
+  );
 
   // 2. Apply mobile local infrastructure migrations (sync_outbox)
-  await runMigrations(db, MOBILE_MIGRATIONS);
+  await withBootPhase("initDatabase:apply-mobile-migrations", () =>
+    runMigrations(db, MOBILE_MIGRATIONS),
+  );
 
   // Populate seed data
-  await seedDatabase(db);
+  await withBootPhase("initDatabase:apply-seed", () => seedDatabase(db));
 }
 
 /**
  * Drops all user tables/views and completely re-initializes migrations and seed data.
  */
 export async function resetDatabase(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync("PRAGMA foreign_keys = OFF;");
-
-  const entities = await db.getAllAsync<{ name: string; type: string }>(
-    "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%';",
+  // The journal is released *before* anything is dropped, and the order is a crash
+  // guarantee, not a style choice: do not tidy it back.
+  //
+  // The drop below is unscoped, so it walks `sqlite_master` in creation order and the
+  // journal table is only one of the objects it reaches — nothing guarantees it comes
+  // first. A recovery that recreates `__drizzle_migrations` leaves it *after* every
+  // table, and an interruption in the middle then leaves tables gone while both bundles
+  // are still journaled as applied: the next boot finds no drift (`detectSchemaDrift`
+  // only inspects tables that exist), `runMigrations` skips the journaled bundles, and
+  // `seedDatabase` throws `no such table` on every boot — unrecoverable in-app, because
+  // the reset control lives behind a home screen that cannot load.
+  //
+  // Interrupted before the release → nothing was dropped and the journal is intact, so
+  // the next boot keeps working and the reset can simply be retried.
+  // Interrupted during the drops → the journal is already empty, so the next boot
+  // replays the idempotent baseline, which recreates whatever is missing.
+  await withBootPhase("resetDatabase:forget-bundles", () =>
+    forgetBundles(db, MIGRATION_BUNDLES),
   );
-
-  for (const entity of entities) {
-    if (entity.type === "view") {
-      await db.execAsync(`DROP VIEW IF EXISTS "${entity.name}";`);
-    } else if (entity.type === "table") {
-      await db.execAsync(`DROP TABLE IF EXISTS "${entity.name}";`);
-    }
-  }
-
-  await db.execAsync("PRAGMA foreign_keys = ON;");
-  await initDatabase(db);
+  await withBootPhase("resetDatabase:drop-all", () => dropSchemaObjects(db));
+  await withBootPhase("resetDatabase:init", () => initDatabase(db));
 }
 
 /**

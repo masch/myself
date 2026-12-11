@@ -2,8 +2,8 @@ import {
   assertValidTransition,
   DEFAULT_PAP_VALUE_ARS,
   EXCHANGE_UNIT,
-  PROPOSAL_TTL_MS,
   productPackageSchema,
+  PROPOSAL_TTL_MS,
   requiresStockRollback,
   tradeMatchSchema,
   unbalancedTradeMessage,
@@ -16,7 +16,6 @@ import {
 } from "@myself/shared";
 import {
   catalogPackages,
-  catalogQuantity,
   deriveDirectCatalogPackage,
   type DirectProductInput,
 } from "./catalog-packages";
@@ -876,7 +875,7 @@ export function createBarterStore(options: CreateStoreOptions = {}) {
   if (channel) {
     channel.onmessage = (event) => {
       if (event.data?.type === "BARTER_STATE_SYNC" && event.data.payload) {
-        const { packages, matches, papConfigArs } = event.data.payload;
+        const { matches } = event.data.payload;
         // A tab still running the previous bundle broadcasts the former ids,
         // and one from before the catalog broadcasts packages and trades this
         // build cannot derive. Matches are rewritten before validation, so a
