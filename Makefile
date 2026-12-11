@@ -80,6 +80,12 @@ dev-web: ## Run API and Mobile Web dev servers concurrently
 	(cd $(API_DIR) && bun run dev) & \
 	(cd $(MOBILE_DIR) && bun run web)
 
+.PHONY: dev-web-poc
+dev-web-poc: ## Run API and Mobile Web dev servers with the per-tab POC database on (a second tab opens its own DB)
+	@trap 'kill 0' EXIT INT TERM; \
+	(cd $(API_DIR) && bun run dev) & \
+	(cd $(MOBILE_DIR) && EXPO_PUBLIC_WEB_POC_PER_TAB_DB=1 bunx expo start --web -c)
+
 .PHONY: dev-web-staging
 dev-web-staging: ## Run only the Mobile Web dev server against the deployed staging API
 	cd $(MOBILE_DIR) && EXPO_PUBLIC_API_URL="$(API_STAGING_URL)" bun run web
@@ -122,6 +128,13 @@ check-e2e-web: ## Run Playwright browser E2E tests (Front ➔ API ➔ DB); SPECS
 	./scripts/free-e2e-ports.sh
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
 	bunx playwright test $(SPECS)
+
+.PHONY: check-e2e-web-poc
+check-e2e-web-poc: ## Run the two-tab specs with the per-tab POC database on (EXPO_PUBLIC_WEB_POC_PER_TAB_DB=1)
+	rm -f $(API_DIR)/test-e2e.db*
+	./scripts/free-e2e-ports.sh
+	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
+	E2E_POC_PER_TAB=1 bunx playwright test $(if $(SPECS),$(SPECS),e2e/web-second-tab-poc.spec.ts)
 
 .PHONY: check-e2e-web-ui
 check-e2e-web-ui: ## Run Playwright browser E2E tests in interactive UI mode

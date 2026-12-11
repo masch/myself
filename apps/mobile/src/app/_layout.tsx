@@ -24,6 +24,10 @@ import { ScreenAccessGuard } from "@/features/navigation/screen-guard";
 import { dictionaryFor } from "@/i18n/dictionary";
 import { initDatabase } from "@/infrastructure/persistence/database";
 import { isDatabaseInUseError } from "@/infrastructure/persistence/database-open-error";
+import {
+  perTabVfsSuffix,
+  renewPerTabVfs,
+} from "@/infrastructure/persistence/per-tab-vfs";
 import { queryClient } from "@/infrastructure/query/query-client";
 import { colors, spacing } from "@/theme";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -33,7 +37,7 @@ import {
   ThemeProvider,
 } from "expo-router/react-navigation";
 import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Platform, StyleSheet, useColorScheme, View } from "react-native";
 
 /**
@@ -113,6 +117,10 @@ function DatabaseInUseScreen() {
  */
 function DatabaseGate() {
   const [isInUse, setIsInUse] = useState(false);
+  const options = useMemo(
+    () => ({ vfsDirectorySuffix: perTabVfsSuffix() ?? "" }),
+    [],
+  );
 
   const handleOpenError = useCallback((error: Error) => {
     // The conflict is a web-only failure: it is the text expo-sqlite's web
@@ -120,6 +128,15 @@ function DatabaseGate() {
     // native would offer a browser reload the platform does not have.
     if (Platform.OS !== "web" || !isDatabaseInUseError(error)) {
       throw error;
+    }
+
+    // A duplicated tab inherits `sessionStorage`, so it can ask for the directory
+    // another document already owns. The POC mode renews its own id exactly once;
+    // the reload is the only way to retry, because a failed open leaves the
+    // library's worker without a usable VFS.
+    if (renewPerTabVfs()) {
+      queueMicrotask(() => window.location.reload());
+      return;
     }
 
     // `SQLiteProvider` reports the failure from inside its own render, so the
@@ -135,6 +152,7 @@ function DatabaseGate() {
   return (
     <SQLiteProvider
       databaseName={PERSISTED_DATABASE_NAME}
+      options={options}
       onInit={initDatabase}
       onError={handleOpenError}
       useSuspense={false}

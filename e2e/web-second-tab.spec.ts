@@ -17,6 +17,16 @@ import { signInAsAdmin } from "./helpers/session";
 const IN_USE_SCREEN = "database-in-use-screen";
 const HOME_MARKER = "New Task";
 
+/**
+ * The explanation screen is the flag-off behaviour. `make check-e2e-web-poc` builds the app
+ * with `EXPO_PUBLIC_WEB_POC_PER_TAB_DB=1`, where a second tab boots instead (see
+ * `web-second-tab-poc.spec.ts`), so this spec is skipped there rather than weakened here.
+ */
+test.skip(
+  process.env.E2E_POC_PER_TAB === "1",
+  "the per-tab POC database is on: web-second-tab-poc.spec.ts covers that mode",
+);
+
 test.describe("E2E web second tab", () => {
   test("explains that the app is open elsewhere instead of crashing", async ({
     context,

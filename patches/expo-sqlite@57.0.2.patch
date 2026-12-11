@@ -1,0 +1,129 @@
+diff --git a/build/NativeDatabase.d.ts b/build/NativeDatabase.d.ts
+index 431d60f..9f88355 100644
+--- a/build/NativeDatabase.d.ts
++++ b/build/NativeDatabase.d.ts
+@@ -27,6 +27,16 @@ export declare class NativeDatabase {
+  * Options for opening a database.
+  */
+ export interface SQLiteOpenOptions {
++    /**
++     * Suffix for the OPFS VFS directory of this database (web only).
++     *
++     * OPFS grants a single sync access handle per file per origin, so two documents of the
++     * same origin cannot share the VFS pool. A non-empty suffix gives this document its own
++     * directory and therefore its own local database: the tabs do not see each other's data.
++     * Empty (the default) keeps the shared directory, where a second tab cannot open.
++     * @default ''
++     */
++    vfsDirectorySuffix?: string;
+     /**
+      * Whether to call the [`sqlite3_update_hook()`](https://www.sqlite.org/c3ref/update_hook.html) function and enable the `onDatabaseChange` events. You can later subscribe to the change events by [`addDatabaseChangeListener`](#sqliteadddatabasechangelistenerlistener).
+      * @default false
+diff --git a/src/NativeDatabase.ts b/src/NativeDatabase.ts
+index c84b3a4..318ade7 100644
+--- a/src/NativeDatabase.ts
++++ b/src/NativeDatabase.ts
+@@ -40,6 +40,17 @@ export declare class NativeDatabase {
+  * Options for opening a database.
+  */
+ export interface SQLiteOpenOptions {
++  /**
++   * Suffix for the OPFS VFS directory of this database (web only).
++   *
++   * OPFS grants a single sync access handle per file per origin, so two documents of the
++   * same origin cannot share the VFS pool. A non-empty suffix gives this document its own
++   * directory and therefore its own local database: the tabs do not see each other's data.
++   * Empty (the default) keeps the shared directory, where a second tab cannot open.
++   * @default ''
++   */
++  vfsDirectorySuffix?: string;
++
+   /**
+    * Whether to call the [`sqlite3_update_hook()`](https://www.sqlite.org/c3ref/update_hook.html) function and enable the `onDatabaseChange` events. You can later subscribe to the change events by [`addDatabaseChangeListener`](#sqliteadddatabasechangelistenerlistener).
+    * @default false
+diff --git a/web/SQLiteOptions.ts b/web/SQLiteOptions.ts
+index cc9cfc6..7c1b963 100644
+--- a/web/SQLiteOptions.ts
++++ b/web/SQLiteOptions.ts
+@@ -6,12 +6,14 @@ export class SQLiteOptions implements SQLiteOpenOptions {
+   enableChangeListener = false;
+   useNewConnection = false;
+   finalizeUnusedStatementsBeforeClosing = true;
++  vfsDirectorySuffix = '';
+ 
+   constructor(optionsObject: SQLiteOpenOptions) {
+     this.enableChangeListener = optionsObject.enableChangeListener ?? false;
+     this.useNewConnection = optionsObject.useNewConnection ?? false;
+     this.finalizeUnusedStatementsBeforeClosing =
+       optionsObject.finalizeUnusedStatementsBeforeClosing ?? true;
++    this.vfsDirectorySuffix = optionsObject.vfsDirectorySuffix ?? '';
+   }
+ 
+   equals(other: SQLiteOptions): boolean {
+diff --git a/web/worker.ts b/web/worker.ts
+index deaf721..42ea06e 100644
+--- a/web/worker.ts
++++ b/web/worker.ts
+@@ -46,6 +46,19 @@ interface SessionEntity {
+ }
+ 
+ const VFS_NAME_PERSISTENT = 'expo-sqlite';
++
++// A per-document VFS directory. OPFS grants a single sync access handle per file per
++// origin, and `AccessHandlePoolVFS` uses its VFS name as its OPFS directory, so the
++// directory is the unit of exclusivity: two tabs of one origin cannot share a pool.
++// The suffix therefore has to reach this worker before the pool is created. Empty means
++// the default, shared directory — the behaviour every build had before.
++let _vfsDirectorySuffix = '';
++
++function persistentVfsName(): string {
++  return _vfsDirectorySuffix
++    ? `${VFS_NAME_PERSISTENT}-${_vfsDirectorySuffix}`
++    : VFS_NAME_PERSISTENT;
++}
+ const VFS_NAME_MEMORY = 'expo-sqlite-memfs';
+ 
+ const MAX_INT32 = 0x7fffffff;
+@@ -143,10 +156,14 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
+     }
+ 
+     case 'open': {
++      const openOptions = new SQLiteOptions(data.options);
++      // Before `openDatabase`: its first act is to initialize the VFS, and the pool is
++      // created inside a directory chosen by this value.
++      _vfsDirectorySuffix = openOptions.vfsDirectorySuffix;
+       await openDatabase(
+         data.nativeDatabaseId,
+         data.databasePath,
+-        new SQLiteOptions(data.options),
++        openOptions,
+         data.serializedData
+       );
+       break;
+@@ -361,7 +378,7 @@ async function importAssetDatabase(
+   const srcDb = await sqlite3.open_v2(
+     databasePath,
+     SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+-    VFS_NAME_PERSISTENT
++    persistentVfsName()
+   );
+   await sqlite3.deserialize(srcDb, 'main', serializedData);
+   const destDb = await sqlite3.open_v2(databasePath);
+@@ -402,7 +419,7 @@ async function openDatabase(
+     }
+ 
+     const flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+-    const vfsName = databasePath === ':memory:' ? VFS_NAME_MEMORY : VFS_NAME_PERSISTENT;
++    const vfsName = databasePath === ':memory:' ? VFS_NAME_MEMORY : persistentVfsName();
+     pointer = await sqlite3.open_v2(databasePath, flags, vfsName);
+   }
+ 
+@@ -787,7 +804,7 @@ async function maybeInitAsync(): Promise<{
+     }
+ 
+     if (_vfs == null) {
+-      _vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
++      _vfs = await AccessHandlePoolVFS.create(persistentVfsName(), module);
+       if (_vfs == null) {
+         throw new Error('Failed to initialize AccessHandlePoolVFS');
+       }

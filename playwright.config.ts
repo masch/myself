@@ -23,6 +23,16 @@ process.env.ADMIN_USER_PASSWORD = E2E_ADMIN_PASSWORD;
 const E2E_WEB_ORIGIN = "http://localhost:8082";
 
 /**
+ * Whether this run builds the app with the per-tab POC database (`make check-e2e-web-poc`).
+ *
+ * The mode is a bundle-time flag, so it cannot be toggled per test: the app server has to
+ * start with it, and the two-tab specs each skip the mode they are not running. Flag off —
+ * the default, and what CI runs — keeps the OPFS conflict answered by the explanation
+ * screen.
+ */
+const E2E_POC_PER_TAB = process.env.E2E_POC_PER_TAB === "1";
+
+/**
  * Playwright E2E configuration for full Browser ➔ API ➔ DB flow.
  * Starts the Hono API server and Expo Web server with isolated test databases.
  */
@@ -71,8 +81,9 @@ export default defineConfig({
       },
     },
     {
-      command:
-        "cd apps/mobile && EXPO_PUBLIC_API_URL=http://localhost:8788 bun run web --port 8082",
+      command: `cd apps/mobile && EXPO_PUBLIC_API_URL=http://localhost:8788 ${
+        E2E_POC_PER_TAB ? "EXPO_PUBLIC_WEB_POC_PER_TAB_DB=1 " : ""
+      }bun run web --port 8082`,
       url: E2E_WEB_ORIGIN,
       reuseExistingServer: false,
       timeout: 60000,

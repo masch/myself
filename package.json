@@ -7,6 +7,9 @@
     "apps/*",
     "packages/*"
   ],
+  "patchedDependencies": {
+    "expo-sqlite@57.0.2": "patches/expo-sqlite@57.0.2.patch"
+  },
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
