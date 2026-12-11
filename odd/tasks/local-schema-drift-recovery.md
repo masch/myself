@@ -6,6 +6,9 @@ upgrade path from the retired migration chain is built.
 
 - **Completion & Delivery**: task T1 is committed on `fix/schema-drift-boot-recovery`; issue #187
   holds the evidence and the PR carries the exemption-free ODD document this gate asks for.
+- **Slice boundary**: 391 authored lines of code and tests in `641e191`, the document in its own
+  commit. Delivered as one PR: the document, the fix and its tests describe a single behavior, and
+  splitting them would hand a reviewer a document with nothing to read it against.
 
 ## Specs
 
