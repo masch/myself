@@ -1,17 +1,9 @@
-import React, { useState } from "react";
 import {
-  View,
-  StyleSheet,
-  Modal,
-  TouchableOpacity,
-  ScrollView,
-} from "react-native";
-import {
+  AppButton,
+  Badge,
   Card,
   ThemedText,
   ThemedTextInput,
-  AppButton,
-  Badge,
 } from "@/components";
 import {
   colors,
@@ -19,18 +11,23 @@ import {
   layout,
   lineHeights,
   opacities,
-  spacing,
   radius,
+  spacing,
 } from "@/theme";
 import {
   EXCHANGE_UNIT,
   type ProductPackage,
   type TradeLine,
 } from "@myself/shared";
-import { productionTypeLabel } from "../production-type-labels";
+import { useState } from "react";
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { filterPackagesByTitle } from "../barter-selectors";
-import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
-import { packagingLabel } from "../product-card-copy";
 import {
   addCartLine,
   cartTotal,
@@ -38,6 +35,9 @@ import {
   setCartLineUnits,
   type CartDraft,
 } from "../cart-draft";
+import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
+import { packagingLabel } from "../product-card-copy";
+import { productionTypeLabel } from "../production-type-labels";
 
 interface TradeProposalModalProps {
   visible: boolean;
@@ -251,7 +251,7 @@ export function TradeProposalModal({
             {/* The target producer's inventory: the tapped card is the cart's
                 first line and more products of the same producer may join it. */}
             <ThemedText variant="headline" style={styles.sectionTitle}>
-              Pedís a {targetProducerName} (1 {EXCHANGE_UNIT} por paquete):
+              Pedís a {targetProducerName}
             </ThemedText>
 
             {availableTargetPackages.length > 1 ? (
@@ -308,7 +308,7 @@ export function TradeProposalModal({
             >
               {emptyError
                 ? `⚖️ ${emptyError}.`
-                : `⚖️ Pedís ${requestedTotal} ${EXCHANGE_UNIT}. El stock de ${targetProducerName ?? "la otra parte"} se reserva mientras responde.`}
+                : `⚖️ Pedís ${requestedTotal} ${EXCHANGE_UNIT}`}
             </ThemedText>
           </View>
 
