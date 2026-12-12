@@ -7,6 +7,10 @@ import { NoTabAccessNotice } from "./no-tab-access-notice";
 import { tabBadgeElement } from "./tab-badge";
 import { useTabBadges } from "./tab-badges";
 import { canRenderTabBar } from "./tab-gate";
+import {
+  isLocalDbDisabled,
+  TABS_NEEDING_LOCAL_DB,
+} from "@/infrastructure/persistence/local-db-mode";
 import { TABS, visibleTabs } from "./tabs";
 
 /** The catalogue's order, read once: the badge list follows the same order. */
@@ -73,7 +77,9 @@ function TabBar({ role }: { role: string | null }) {
   // and a wrapper element is filtered out before the count is ever collected.
   const badgeCounts = useTabBadges(TAB_NAMES);
 
-  if (visibleTabs(role).length === 0) {
+  const withoutLocalDb = isLocalDbDisabled();
+
+  if (visibleTabs(role, { withoutLocalDb }).length === 0) {
     return <NoTabAccessNotice />;
   }
 
@@ -83,7 +89,10 @@ function TabBar({ role }: { role: string | null }) {
         <NativeTabs.Trigger
           key={tab.name}
           name={tab.name}
-          hidden={!canSeeScreen(role, tab.name)}
+          hidden={
+            !canSeeScreen(role, tab.name) ||
+            (withoutLocalDb && TABS_NEEDING_LOCAL_DB.has(tab.name))
+          }
         >
           <NativeTabs.Trigger.Icon {...tab.icon} />
           <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>

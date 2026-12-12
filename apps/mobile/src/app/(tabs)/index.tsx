@@ -1,5 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { canSeeScreen, EXCHANGE_UNIT } from "@myself/shared";
+import {
+  isLocalDbDisabled,
+  LOCAL_DB_FREE_ROUTE,
+} from "@/infrastructure/persistence/local-db-mode";
 import { router, useFocusEffect } from "@/features/navigation/home-navigation";
 import { View, StyleSheet, Alert } from "react-native";
 import { useTasks } from "@/hooks/use-tasks";
@@ -16,7 +20,7 @@ import {
 import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
 import { appErrorHandler } from "@/infrastructure/errors/mobile-error-handler";
 
-function HomeScreen() {
+function HomeScreenBody() {
   const { user, tasks, isLoading, refreshTasks, toggleTask, deleteTask } =
     useTasks();
 
@@ -240,9 +244,21 @@ const styles = StyleSheet.create({
 /**
  * The tab's route: this screen reads tasks from the local database.
  *
- * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
- * is no tree left that could render it without a database (T5).
+ * A tab opened without the local database has nothing to show here, so it is sent to the
+ * one destination that keeps its state off the database (`local-db-mode.ts`). Every other
+ * route is reached beneath `DatabaseGate`, so there is no tree left that could render this
+ * screen without a database (T5).
  */
+function HomeWithoutLocalDb() {
+  // `router.replace` through the app's own wrapper, not `<Redirect>`: the wrapper is what
+  // the tests and the rest of the screens navigate with.
+  useEffect(() => {
+    router.replace(LOCAL_DB_FREE_ROUTE);
+  }, []);
+
+  return null;
+}
+
 export default function HomeRoute() {
-  return <HomeScreen />;
+  return isLocalDbDisabled() ? <HomeWithoutLocalDb /> : <HomeScreenBody />;
 }

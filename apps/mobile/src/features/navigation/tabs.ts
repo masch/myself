@@ -1,4 +1,5 @@
 import { canSeeScreen, type ScreenName } from "@myself/shared";
+import { TABS_NEEDING_LOCAL_DB } from "@/infrastructure/persistence/local-db-mode";
 import type {
   MaterialIcon,
   SFSymbolIcon,
@@ -91,6 +92,13 @@ export const TABS = [
  * navigator with zero tabs, so rendering the tab bar anyway dereferences a route that
  * does not exist.
  */
-export function visibleTabs(role: string | null | undefined): TabSpec[] {
-  return TABS.filter((tab) => canSeeScreen(role, tab.name));
+export function visibleTabs(
+  role: string | null | undefined,
+  options: { withoutLocalDb?: boolean } = {},
+): TabSpec[] {
+  return TABS.filter(
+    (tab) =>
+      canSeeScreen(role, tab.name) &&
+      !(options.withoutLocalDb && TABS_NEEDING_LOCAL_DB.has(tab.name)),
+  );
 }
