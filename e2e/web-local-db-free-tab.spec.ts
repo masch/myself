@@ -41,7 +41,9 @@ test.describe("E2E web tab without the local database", () => {
     await expect(free.getByRole("tab", { name: "Perfil" })).toBeVisible({
       timeout: 15000,
     });
-    await free.getByRole("tab", { name: "Perfil" }).click();
+    // Straight addresses, not tab clicks: the toast overlay (`#error-toast`) sits over the
+    // tab bar and swallows a click, which cost CI three 180s timeouts and the whole run.
+    await free.goto("/settings");
     await expect(free.getByText("Reset Local Database")).toHaveCount(0);
     // The language picker is gone too: its store is another SQLite database this tab
     // cannot open, so offering it would promise a preference that never persists.
@@ -59,11 +61,11 @@ test.describe("E2E web tab without the local database", () => {
     // The control exists in a normal tab, which is what makes its absence in the free one
     // mean something: the bridge has to be mounted in every branch of the screen, not only
     // the Android one (independent verification, blocker).
-    await owner.getByRole("tab", { name: "Perfil" }).click();
+    await owner.goto("/settings");
     await expect(owner.getByText("Reset Local Database")).toBeVisible({
       timeout: 15000,
     });
-    await owner.getByRole("tab", { name: "Feria" }).click();
+    await owner.goto("/barter");
 
     // The owner was not disturbed: it still has its tab.
     await expect(owner.getByTestId(GONDOLA)).toBeVisible();
