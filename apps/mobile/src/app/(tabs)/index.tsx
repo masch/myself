@@ -1,9 +1,7 @@
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { canSeeScreen, EXCHANGE_UNIT } from "@myself/shared";
-import {
-  isLocalDbDisabled,
-  LOCAL_DB_FREE_ROUTE,
-} from "@/infrastructure/persistence/local-db-mode";
+import { isLocalDbDisabled } from "@/infrastructure/persistence/local-db-mode";
+import { LocalDbFreeRedirect } from "@/infrastructure/persistence/local-db-free-redirect";
 import { router, useFocusEffect } from "@/features/navigation/home-navigation";
 import { View, StyleSheet, Alert } from "react-native";
 import { useTasks } from "@/hooks/use-tasks";
@@ -249,16 +247,6 @@ const styles = StyleSheet.create({
  * route is reached beneath `DatabaseGate`, so there is no tree left that could render this
  * screen without a database (T5).
  */
-function HomeWithoutLocalDb() {
-  // `router.replace` through the app's own wrapper, not `<Redirect>`: the wrapper is what
-  // the tests and the rest of the screens navigate with.
-  useEffect(() => {
-    router.replace(LOCAL_DB_FREE_ROUTE);
-  }, []);
-
-  return null;
-}
-
 export default function HomeRoute() {
-  return isLocalDbDisabled() ? <HomeWithoutLocalDb /> : <HomeScreenBody />;
+  return isLocalDbDisabled() ? <LocalDbFreeRedirect /> : <HomeScreenBody />;
 }

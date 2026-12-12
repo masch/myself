@@ -1,3 +1,5 @@
+import { isLocalDbDisabled } from "@/infrastructure/persistence/local-db-mode";
+import { LocalDbFreeRedirect } from "@/infrastructure/persistence/local-db-free-redirect";
 import { useCallback } from "react";
 import { can } from "@myself/shared";
 import { View, StyleSheet } from "react-native";
@@ -276,6 +278,9 @@ const styles = StyleSheet.create({
  * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
  * is no tree left that could render it without a database (T5).
  */
+
 export default function ReadingsRoute() {
-  return <ReadingsScreen />;
+  // Same as practice: the tab bar hides this destination, but a direct address still reaches
+  // the body, which reads the local database (review finding, `_layout.tsx:106`).
+  return isLocalDbDisabled() ? <LocalDbFreeRedirect /> : <ReadingsScreen />;
 }

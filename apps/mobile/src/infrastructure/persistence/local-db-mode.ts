@@ -23,7 +23,7 @@ export const TABS_NEEDING_LOCAL_DB: ReadonlySet<string> = new Set([
 ]);
 
 /** Where a tab without the local database lands: Barter keeps its own state off device storage. */
-export const LOCAL_DB_FREE_ROUTE = "/barter";
+export const LOCAL_DB_FREE_ROUTE = "/barter" as const;
 
 /**
  * Whether this document runs without the local database. Native is always `false`: the
@@ -80,6 +80,6 @@ export function markLocalDbDisabled(): void {
 }
 
 /** The address that turns the current tab into one without the local database. */
-export function localDbFreeAddress(): string {
+export function localDbFreeAddress(): `${typeof LOCAL_DB_FREE_ROUTE}?${string}` {
   return `${LOCAL_DB_FREE_ROUTE}?${DISABLED_PARAM}=1`;
 }

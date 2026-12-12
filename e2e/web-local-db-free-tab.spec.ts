@@ -83,10 +83,13 @@ test.describe("E2E web tab without the local database", () => {
     await page.goto(FREE_TAB);
     await expect(page.getByTestId(GONDOLA)).toBeVisible({ timeout: 30000 });
 
-    // The tasks screen would throw without a database, so the route redirects instead.
-    await page.goto("/");
-    await expect(page.getByTestId(GONDOLA)).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText("Something went wrong")).toHaveCount(0);
+    // The screens that read the database would throw without it, so each route redirects
+    // instead of stopping at a tab bar that already hides them (review finding, CodeRabbit).
+    for (const address of ["/", "/practice", "/readings"]) {
+      await page.goto(address);
+      await expect(page.getByTestId(GONDOLA)).toBeVisible({ timeout: 30000 });
+      await expect(page.getByText("Something went wrong")).toHaveCount(0);
+    }
 
     await page.close();
   });
