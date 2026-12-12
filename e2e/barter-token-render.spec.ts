@@ -27,15 +27,19 @@ test("token-replaced styles render their pre-change values", async ({
     timeout: 30000,
   });
 
-  // The producer name is the semibold datum of the "Productor:" row. It owned
-  // the 2px step back when the origin line still lived in the header; that line
-  // is gone, so the name now sits on the row baseline with no top margin.
+  // The producer name is the semibold datum of the header, now on its own line
+  // under the PRODUCTOR eyebrow. It keeps the 2px step from the eyebrow, and the
+  // line clamp is what lets the full name fit instead of "Vermut Sab…".
   expect(
     await activeProducerName.evaluate((el) => {
       const cs = getComputedStyle(el);
-      return { fontWeight: cs.fontWeight, marginTop: cs.marginTop };
+      return {
+        fontWeight: cs.fontWeight,
+        marginTop: cs.marginTop,
+        webkitLineClamp: cs.webkitLineClamp,
+      };
     }),
-  ).toEqual({ fontWeight: "600", marginTop: "0px" });
+  ).toEqual({ fontWeight: "600", marginTop: "2px", webkitLineClamp: "2" });
 
   // The header states which producer you are operating as, not where it is: the
   // origin stays in the selector rows that list every producer.
@@ -43,12 +47,14 @@ test("token-replaced styles render their pre-change values", async ({
     page.getByText("📍 Chacra Alimento, Umepay", { exact: true }),
   ).toHaveCount(0);
 
-  // The badge column: the 4px step as a gap.
+  // The badge row: the 4px step as a gap. The facts wrap below the name instead
+  // of sharing its line, so a wide rate badge can no longer truncate it.
   expect(
-    await gondola
-      .getByTestId("producer-badge-column")
-      .evaluate((el) => getComputedStyle(el).gap),
-  ).toBe("4px");
+    await gondola.getByTestId("producer-badge-column").evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { gap: cs.gap, flexWrap: cs.flexWrap };
+    }),
+  ).toEqual({ gap: "4px", flexWrap: "wrap" });
 
   // The identity trigger row owns the 4px gap. Its 2px vertical padding is gone:
   // it stacked with the card's own spacing and doubled the black band between

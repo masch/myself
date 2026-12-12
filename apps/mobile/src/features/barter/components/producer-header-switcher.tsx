@@ -11,14 +11,7 @@ import {
   ThemedTextInput,
   useToast,
 } from "@/components";
-import {
-  colors,
-  fontSizes,
-  fontWeights,
-  letterSpacings,
-  radius,
-  spacing,
-} from "@/theme";
+import { colors, fontWeights, letterSpacings, radius, spacing } from "@/theme";
 import { EXCHANGE_UNIT, type Producer, type TradeMatch } from "@myself/shared";
 import { buildProducerLink } from "../barter-store";
 import { productionTypeLabel } from "../production-type-labels";
@@ -267,68 +260,76 @@ export function ProducerHeaderSwitcher({
 
   return (
     <Card variant="elevated" style={styles.card}>
+      {/* Two levels instead of one crowded row. The label, the name, the reset
+          and two badges shared a single line, and the name was the only item
+          that yielded: on a phone it printed "Vermut Sab…". The eyebrow names
+          the field, the actions keep the right edge, and the name gets the full
+          card width below them. */}
       <View style={styles.topRow}>
-        <View style={styles.producerInfo}>
-          <View style={styles.producerLine}>
-            <ThemedText variant="caption1" style={styles.label}>
-              Productor:
-            </ThemedText>
-            <ThemedText
-              variant="title2"
-              style={styles.producerName}
-              numberOfLines={1}
-              testID="active-producer-name"
-            >
-              {activeProducer?.name ?? "Seleccionar productor"}
-            </ThemedText>
-          </View>
-        </View>
+        <ThemedText variant="caption2" style={styles.eyebrow}>
+          PRODUCTOR
+        </ThemedText>
 
-        {/* The destructive reset is an icon with a spoken name: in a card this
-            dense a labelled chip costs a whole line, and a textless control
-            still has to say what it does. */}
-        {onResetSeed && (
-          <IconButton
-            icon="sf:arrow.clockwise"
-            size="large"
-            accessibilityLabel="Reiniciar datos"
-            onPress={onResetSeed}
-            style={styles.resetButton}
-          />
-        )}
-
-        <View style={styles.badgeColumn} testID="producer-badge-column">
-          <Badge
-            label={`1 ${EXCHANGE_UNIT} = $${papConfigArs.toLocaleString("es-AR")}`}
-            variant="success"
-            size="sm"
-          />
-          {activeProducer?.productionType && (
-            <Badge
-              label={productionTypeLabel(activeProducer.productionType)}
-              variant="outline"
-              size="sm"
+        <View style={styles.headerActions}>
+          {/* The destructive reset is an icon with a spoken name: in a card this
+              dense a labelled chip costs a whole line, and a textless control
+              still has to say what it does. */}
+          {onResetSeed && (
+            <IconButton
+              icon="sf:arrow.clockwise"
+              size="medium"
+              accessibilityLabel="Reiniciar datos"
+              onPress={onResetSeed}
             />
           )}
+
+          {/* One trigger instead of one chip per producer: the catalog is 158
+              long. The sentence that explained it is gone, because the chip says
+              what it does and the hint carries the catalog size to a screen
+              reader. It keeps its own wrapper so the identity switch stays a
+              single control inside its row. */}
+          <View style={styles.switchRow} testID="producer-switch-row">
+            <ChipButton
+              title="Cambiar"
+              icon="sf:magnifyingglass"
+              variant="success"
+              // The decorative glyph otherwise lands in the accessible name as an
+              // empty node, so the name is stated explicitly.
+              accessibilityLabel="Cambiar de productor"
+              accessibilityHint={`Abre el buscador de los ${producers.length} productores de la red`}
+              accessibilityState={{ expanded: isSelectorOpen }}
+              onPress={openSelector}
+              testID="producer-switch-trigger"
+            />
+          </View>
         </View>
       </View>
 
-      {/* One trigger instead of one chip per producer: the catalog is 158 long.
-          The sentence that explained it is gone, because the chip says what it
-          does and the hint carries the catalog size to a screen reader. */}
-      <View style={styles.switchRow} testID="producer-switch-row">
-        <ChipButton
-          title="Cambiar"
-          icon="sf:magnifyingglass"
+      {/* Two lines are the budget: enough for "Vermut Sabores Artesanales", the
+          longest name the catalog prints, without pushing the chips down. */}
+      <ThemedText
+        variant="title2"
+        style={styles.producerName}
+        numberOfLines={2}
+        testID="active-producer-name"
+      >
+        {activeProducer?.name ?? "Seleccionar productor"}
+      </ThemedText>
+
+      {/* The facts wrap instead of competing for the name's width. */}
+      <View style={styles.badgeRow} testID="producer-badge-column">
+        <Badge
+          label={`1 ${EXCHANGE_UNIT} = $${papConfigArs.toLocaleString("es-AR")}`}
           variant="success"
-          // The decorative glyph otherwise lands in the accessible name as an
-          // empty node, so the name is stated explicitly.
-          accessibilityLabel="Cambiar de productor"
-          accessibilityHint={`Abre el buscador de los ${producers.length} productores de la red`}
-          accessibilityState={{ expanded: isSelectorOpen }}
-          onPress={openSelector}
-          testID="producer-switch-trigger"
+          size="sm"
         />
+        {activeProducer?.productionType && (
+          <Badge
+            label={productionTypeLabel(activeProducer.productionType)}
+            variant="outline"
+            size="sm"
+          />
+        )}
       </View>
 
       <AppBottomSheetModal
@@ -436,33 +437,30 @@ const styles = StyleSheet.create({
   topRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: spacing.xs,
+    alignItems: "center",
+    gap: spacing.xs,
   },
-  producerInfo: {
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  label: {
+  eyebrow: {
     color: colors.secondaryLabel,
     fontWeight: fontWeights.bold,
+    letterSpacing: letterSpacings.caption,
   },
-  producerLine: {
+  headerActions: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "center",
     gap: spacing.xs,
   },
   producerName: {
     color: colors.label,
     fontWeight: fontWeights.semibold,
-    flexShrink: 1,
+    marginTop: spacing.xxs,
+    marginBottom: spacing.xs,
   },
-  badgeColumn: {
-    alignItems: "flex-end",
+  badgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: spacing.xs,
-  },
-  resetButton: {
-    marginLeft: spacing.xs,
   },
   switchRow: {
     flexDirection: "row",
