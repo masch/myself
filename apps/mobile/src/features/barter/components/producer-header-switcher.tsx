@@ -283,7 +283,9 @@ export function ProducerHeaderSwitcher({
           {onResetSeed && (
             <IconButton
               icon="sf:arrow.clockwise"
-              size="medium"
+              // `large`, not `medium`: this is a destructive control, and the
+              // header rewrite must not shrink its touch target on the way past.
+              size="large"
               accessibilityLabel="Reiniciar datos"
               onPress={onResetSeed}
             />

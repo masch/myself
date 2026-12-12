@@ -54,11 +54,20 @@ own footer while the list itself could not be scrolled on the web.
 - **L3** — _"porque se solama el boton de cancelar de abajo en la seleccion de productor/"_ (the
   selector report, which turned out to be a dead list and not only a paint order problem).
 - **L4** — _"issye y pr?"_ (the delivery request that produced issue #197 and this branch).
-- **Completion & Delivery**: Complete on branch `fix/producer-header-and-selector-sheet` as two
-  work-unit commits plus this document: the header layout with its pinned computed styles
-  (`ba598a9`), and the selector sheet with its new layout spec (`8410261`). Both live in one file,
-  so splitting them into separate pull requests would have meant hunk surgery on a file the two
-  defects share.
+- **L5** — The native review approved the candidate and handed back six advisory findings. Two of them
+  were real defects of this change and are fixed here: **R3-004** (the reset control silently went
+  from `size="large"` to `"medium"`, shrinking the touch target of a destructive action nobody asked
+  to change) and **R3-001** (the layout spec proved rows move, not that a producer below the fold is
+  reachable). **R3-003**'s scoping point came along with R3-001: the "Cancelar" lookup is now scoped
+  to the modal root. **R2-1** (baseline taken during the opening animation) is fixed in the same
+  spec. R2-2 and R3-002 stay as later work: they are comments and a catalog-size guard, not
+  behaviors this delivery changes.
+- **Completion & Delivery**: Complete on branch `fix/producer-header-and-selector-sheet` as three
+  work-unit commits plus a follow-up commit for the review findings: the header layout with its
+  pinned computed styles (`ba598a9`), the selector sheet with its new layout spec (`8410261`), this
+  document (`5e13b2a`), and the review follow-up restoring the reset's touch target and pinning
+  below-fold reachability. Both defects live in one file, so splitting them into separate pull
+  requests would have meant hunk surgery on a file the two defects share.
 
   Verification: `make check` (1242 unit tests, lint, typecheck, expo-doctor 20/20), the 26 browser
   specs of the barter surface, and screenshots at 320/360/390dp. Known limit: the selector no
