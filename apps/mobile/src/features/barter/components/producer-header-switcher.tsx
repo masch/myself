@@ -1,5 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { View, StyleSheet, FlatList, Pressable, Platform } from "react-native";
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  Platform,
+} from "react-native";
 import {
   AppBottomSheetModal,
   AppButton,
@@ -168,7 +174,7 @@ export function ProducerHeaderSwitcher({
     }
   };
 
-  const renderProducerRow = ({ item: producer }: { item: Producer }) => {
+  const renderProducerRow = (producer: Producer) => {
     const isActive = producer.id === activeProducer?.id;
     const summary = tradeSummaries[producer.id];
 
@@ -336,6 +342,13 @@ export function ProducerHeaderSwitcher({
         visible={isSelectorOpen}
         onClose={closeSelector}
         scrollable={false}
+        // A definite height, not just a `maxHeight` cap: the header, the filters and
+        // the footer are fixed, and the list is the only child that may take space.
+        // With a cap alone the list kept its content height on some platforms and
+        // printed over the footer, so the "Cancelar" button ended up behind a row.
+        // The sheet already reached this cap whenever the catalog is not filtered.
+        sheetStyle={styles.selectorSheet}
+        contentContainerStyle={styles.selectorContent}
         testID="producer-selector-modal"
       >
         <View style={styles.selectorHeader}>
@@ -392,26 +405,38 @@ export function ProducerHeaderSwitcher({
           />
         </View>
 
-        <FlatList
-          data={filteredProducers}
-          keyExtractor={(producer) => producer.id}
-          renderItem={renderProducerRow}
-          style={styles.selectorList}
-          contentContainerStyle={styles.selectorListContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <ThemedText
-              variant="body"
-              style={styles.emptyText}
-              testID="producer-selector-empty"
-            >
-              {onlyWithActions
-                ? "Ningún productor tiene algo pendiente."
-                : `Ningún productor coincide con “${query.trim()}”.`}
-            </ThemedText>
-          }
-        />
+        {/* A plain ScrollView inside a bounded, clipping slot, not a FlatList:
+            inside this sheet the virtualized list rendered without its scroll
+            container, so it neither scrolled nor clipped and the 158 rows painted
+            over the "Cancelar" footer. The catalog is 158 rows at most and the
+            filter narrows it further, so the virtualization was not worth an
+            unusable list. */}
+        <View style={styles.selectorListSlot} testID="producer-list-slot">
+          <ScrollView
+            style={styles.selectorScroll}
+            contentContainerStyle={styles.selectorRows}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {filteredProducers.length === 0 ? (
+              <ThemedText
+                variant="body"
+                style={styles.emptyText}
+                testID="producer-selector-empty"
+              >
+                {onlyWithActions
+                  ? "Ningún productor tiene algo pendiente."
+                  : `Ningún productor coincide con “${query.trim()}”.`}
+              </ThemedText>
+            ) : (
+              filteredProducers.map((producer) => (
+                <React.Fragment key={producer.id}>
+                  {renderProducerRow(producer)}
+                </React.Fragment>
+              ))
+            )}
+          </ScrollView>
+        </View>
 
         <View style={styles.selectorFooter}>
           <AppButton
@@ -466,6 +491,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.xs,
   },
+  selectorSheet: {
+    height: "90%",
+  },
+  selectorContent: {
+    // Definite parent plus a flexible slot: the list scrolls and the footer keeps
+    // its own row instead of being pushed past the sheet's bottom edge.
+    flex: 1,
+    minHeight: 0,
+  },
   selectorHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -491,12 +525,19 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.bold,
     letterSpacing: letterSpacings.caption,
   },
-  selectorList: {
-    flexGrow: 0,
+  selectorListSlot: {
+    flexGrow: 1,
     flexShrink: 1,
+    flexBasis: 0,
+    minHeight: 0,
     marginTop: spacing.sm,
+    overflow: "hidden",
   },
-  selectorListContent: {
+  selectorScroll: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  selectorRows: {
     gap: spacing.xs,
   },
   selectorRowWrapper: {
@@ -553,5 +594,6 @@ const styles = StyleSheet.create({
   },
   selectorFooter: {
     paddingTop: spacing.sm,
+    flexShrink: 0,
   },
 });
