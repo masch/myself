@@ -19,8 +19,6 @@
 
 :root {
   --web-tab-bar-height: 56px;
-  /* Installed-PWA / iOS Safari share the bottom edge with the home indicator. */
-  --web-tab-bar-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* The column the bar and the screens share. */
@@ -36,7 +34,16 @@
   min-height: 0;
 }
 
-/* The bar: last in the column, full width, flush with the bottom edge. */
+/* The bar: last in the column, full width, flush with the bottom edge.
+
+   It reserves no bottom safe-area inset, and that is deliberate. The document asks for
+   `width=device-width, initial-scale=1, shrink-to-fit=no` and never for
+   `viewport-fit=cover` (`src/app/+html.tsx`), so the browser already places the page
+   above the system UI and a bottom inset would be counted twice. Chrome honours that and
+   reports `env(safe-area-inset-bottom)` as 0; Firefox for Android does not, and reports
+   an inflated inset that includes its own toolbar (mozilla bug 2057232), which on our
+   arithmetic exactly doubled this bar's height. `env()` is therefore absent here on
+   purpose: the bar's height is its own constant, not a browser's opinion of it. */
 [class*="navigationMenuRoot"] {
   order: 2;
   position: relative !important;
@@ -47,10 +54,8 @@
   transform: none !important;
   width: 100% !important;
   max-width: 100vw !important;
-  height: calc(
-    var(--web-tab-bar-height) + var(--web-tab-bar-safe-bottom)
-  ) !important;
-  padding-bottom: calc(5px + var(--web-tab-bar-safe-bottom)) !important;
+  height: var(--web-tab-bar-height) !important;
+  padding-bottom: 5px !important;
   border-radius: 0 !important;
   justify-content: space-between;
   box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.25) !important;
