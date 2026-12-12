@@ -2,58 +2,60 @@ import { test, expect } from "@playwright/test";
 import { signInAsAdmin } from "./helpers/session";
 
 /**
- * A second tab of the same origin cannot own the local database.
+ * A second web tab lands in Barter instead of stopping at an explanation.
  *
- * On web, expo-sqlite backs its persisted database with OPFS sync access handles,
- * and OPFS allows a single access handle per file per origin: the second tab's
- * open fails with `NoModificationAllowedError` before anything renders. #125 asks
- * for the crash to become an explanation: the tab says the app is already open
- * elsewhere and offers a retry, so closing the first tab makes the second one
- * usable instead of dead.
+ * OPFS allows one access handle per file per origin, so only one tab can own the local
+ * database. The tab that cannot own it gives it up and opens the destination that keeps its
+ * state elsewhere (`local-db-mode.ts`): no screen, no retry, no decision to make. The trade
+ * is the tab's: it has no local data, and the destinations that read it are not offered.
  *
- * Both pages share one Playwright context, which is what gives them one origin
- * and therefore one OPFS pool.
+ * Both pages share one Playwright context, which is what gives them one origin and therefore
+ * one OPFS pool.
  */
+const GONDOLA = "gondola-list";
 const IN_USE_SCREEN = "database-in-use-screen";
 const HOME_MARKER = "New Task";
 
 test.describe("E2E web second tab", () => {
-  test("explains that the app is open elsewhere instead of crashing", async ({
+  test("opens Barter instead of stopping at the explanation", async ({
     context,
   }) => {
-    test.setTimeout(120000);
+    test.setTimeout(180000);
 
     const first = await context.newPage();
-    // Sign-in happens on the tab that will own the database. A separate page created by
-    // an auto fixture would hold the OPFS handles itself and make this tab the one that
-    // gets the "open elsewhere" screen, which is the opposite of what this test proves.
     await signInAsAdmin(first);
     await first.goto("/");
     await expect(first.getByRole("button", { name: HOME_MARKER })).toBeVisible({
       timeout: 30000,
     });
 
-    // The same origin, so the same OPFS pool the first tab is holding.
     const second = await context.newPage();
     await second.goto("/");
 
-    await expect(second.getByTestId(IN_USE_SCREEN)).toBeVisible({
-      timeout: 30000,
-    });
-    // The router error boundary is the failure this replaces.
+    // Straight into the destination that works, with no explanation in between.
+    await expect(second.getByTestId(GONDOLA)).toBeVisible({ timeout: 40000 });
+    await expect(second.getByTestId(IN_USE_SCREEN)).toHaveCount(0);
     await expect(second.getByText("Something went wrong")).toHaveCount(0);
-    await expect(second.getByText("NoModificationAllowedError")).toHaveCount(0);
+
+    // The owner was not disturbed: it keeps every destination. The tab bar mounts all
+    // screens whether or not they are focused, so the destinations are the proof.
+    await expect(
+      first.getByRole("button", { name: HOME_MARKER }),
+    ).toBeVisible();
+    await expect(first.getByRole("tab", { name: "Práctica" })).toBeVisible({
+      timeout: 15000,
+    });
 
     await first.close();
+    await second.close();
   });
 
-  test("takes over after the first tab is closed", async ({ context }) => {
-    test.setTimeout(120000);
+  test("stays in the free mode after a reload, without looping", async ({
+    context,
+  }) => {
+    test.setTimeout(180000);
 
     const first = await context.newPage();
-    // Sign-in happens on the tab that will own the database. A separate page created by
-    // an auto fixture would hold the OPFS handles itself and make this tab the one that
-    // gets the "open elsewhere" screen, which is the opposite of what this test proves.
     await signInAsAdmin(first);
     await first.goto("/");
     await expect(first.getByRole("button", { name: HOME_MARKER })).toBeVisible({
@@ -62,17 +64,47 @@ test.describe("E2E web second tab", () => {
 
     const second = await context.newPage();
     await second.goto("/");
-    await expect(second.getByTestId(IN_USE_SCREEN)).toBeVisible({
+    await expect(second.getByTestId(GONDOLA)).toBeVisible({ timeout: 40000 });
+
+    // The decision is remembered per tab, so a reload does not re-attempt the open that
+    // already failed and does not fall back into a reload loop.
+    await second.reload();
+    await expect(second.getByTestId(GONDOLA)).toBeVisible({ timeout: 40000 });
+    await expect(second.getByTestId(IN_USE_SCREEN)).toHaveCount(0);
+
+    await first.close();
+    await second.close();
+  });
+  test("degrades even when storage cannot remember the decision", async ({
+    context,
+  }) => {
+    test.setTimeout(180000);
+
+    const first = await context.newPage();
+    await signInAsAdmin(first);
+    await first.goto("/");
+    await expect(first.getByRole("button", { name: HOME_MARKER })).toBeVisible({
       timeout: 30000,
     });
 
-    // The first tab gives the database back, and retry gets the app running.
-    await first.close();
-    await second.getByRole("button", { name: "Reintentar" }).click();
+    // Storage blocked or partitioned: the tab cannot remember that it gave the database
+    // up, so the address has to be the authority. Without that, the reload would open the
+    // database again, fail, and replace itself forever (review finding R4-1).
+    const second = await context.newPage();
+    await second.addInitScript(() => {
+      Object.defineProperty(window, "sessionStorage", {
+        configurable: true,
+        get() {
+          throw new Error("storage is blocked");
+        },
+      });
+    });
 
-    await expect(second.getByRole("button", { name: HOME_MARKER })).toBeVisible(
-      { timeout: 60000 },
-    );
-    await expect(second.getByTestId(IN_USE_SCREEN)).toHaveCount(0);
+    await second.goto("/");
+    await expect(second.getByTestId(GONDOLA)).toBeVisible({ timeout: 60000 });
+    await expect(second.getByText("Something went wrong")).toHaveCount(0);
+
+    await first.close();
+    await second.close();
   });
 });

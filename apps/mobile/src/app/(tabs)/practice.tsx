@@ -1,3 +1,5 @@
+import { isLocalDbDisabled } from "@/infrastructure/persistence/local-db-mode";
+import { LocalDbFreeRedirect } from "@/infrastructure/persistence/local-db-free-redirect";
 import { PracticeScreen } from "@/features/practice/practice-screen";
 
 /**
@@ -13,5 +15,8 @@ import { PracticeScreen } from "@/features/practice/practice-screen";
  * site has not been unwrapped yet.
  */
 export default function PracticeRoute() {
-  return <PracticeScreen />;
+  // A direct address reaches this route body without passing the tab bar, and its views read
+  // the local database. In a tab that gave it up, nothing here can render (review finding,
+  // `_layout.tsx:106`).
+  return isLocalDbDisabled() ? <LocalDbFreeRedirect /> : <PracticeScreen />;
 }

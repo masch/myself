@@ -24,6 +24,11 @@ import { ScreenAccessGuard } from "@/features/navigation/screen-guard";
 import { dictionaryFor } from "@/i18n/dictionary";
 import { initDatabase } from "@/infrastructure/persistence/database";
 import { isDatabaseInUseError } from "@/infrastructure/persistence/database-open-error";
+import {
+  isLocalDbDisabled,
+  localDbFreeAddress,
+  markLocalDbDisabled,
+} from "@/infrastructure/persistence/local-db-mode";
 import { queryClient } from "@/infrastructure/query/query-client";
 import { colors, spacing } from "@/theme";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -71,49 +76,13 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 const PERSISTED_DATABASE_NAME = "myself.db";
 
 /**
- * Shown instead of the app when the browser already has the local database open
- * in another tab of this origin.
- *
- * Retrying reloads the tab on purpose: a failed open leaves expo-sqlite's web
- * worker without a usable VFS, and that worker belongs to the library, so a
- * fresh document is the only way to try again once the access handles are free.
- */
-function DatabaseInUseScreen() {
-  return (
-    <EmptyState
-      testID="database-in-use-screen"
-      icon="sf:info.circle.fill"
-      iconColor={colors.systemBlue}
-      iconSize={48}
-      title="La app ya está abierta en otra pestaña"
-      description="La base de datos local se puede usar desde una sola pestaña a la vez. Cerrá la otra pestaña y volvé a intentar."
-      action={
-        <AppButton
-          title="Reintentar"
-          variant="primary"
-          onPress={() => window.location.reload()}
-        />
-      }
-      style={{
-        flex: 1,
-        backgroundColor: colors.systemBackground,
-        padding: spacing.xl,
-        justifyContent: "center",
-      }}
-    />
-  );
-}
-
-/**
  * Opens the persisted database and renders the app once it is ready.
  *
- * A web second tab cannot own the database, and that failure used to reach the
- * router error boundary as a crash. It becomes this explanation instead, with a
- * retry; every other open failure keeps going to the error boundary.
+ * A web second tab cannot own the database. The conflict no longer becomes an explanation:
+ * this tab gives the database up and opens the destination that does not need it
+ * (`local-db-mode.ts`). Every other open failure still reaches the error boundary.
  */
 function DatabaseGate() {
-  const [isInUse, setIsInUse] = useState(false);
-
   const handleOpenError = useCallback((error: Error) => {
     // The conflict is a web-only failure: it is the text expo-sqlite's web
     // worker prints when OPFS refuses a second access handle. Answering it on
@@ -122,14 +91,19 @@ function DatabaseGate() {
       throw error;
     }
 
-    // `SQLiteProvider` reports the failure from inside its own render, so the
-    // update is deferred to the next render instead of changing state while
-    // another component renders. That render then drops the provider.
-    queueMicrotask(() => setIsInUse(true));
+    // A tab that cannot own the database does not stop at an explanation: it gives the
+    // database up and opens where it can work, which is the trade this mode exists for.
+    // The mark is per tab (`sessionStorage`), so the reload below lands in the free mode
+    // instead of trying the same open again and looping.
+    markLocalDbDisabled();
+    queueMicrotask(() => window.location.replace(localDbFreeAddress()));
   }, []);
 
-  if (isInUse) {
-    return <DatabaseInUseScreen />;
+  // A tab opened without the local database renders the app without the provider: its
+  // destinations are the ones that keep their state elsewhere, so nothing asks for a
+  // database that this tab is not allowed to open.
+  if (isLocalDbDisabled()) {
+    return <AppNavigation />;
   }
 
   return (
@@ -369,6 +343,21 @@ function SessionGate() {
  * its success: a mirror that failed still opens the tree (`m1`) and shows the notice, so a
  * local ownership problem never locks a signed-in user out of the content that does work.
  */
+/**
+ * The signed-in tree of a tab that runs without the local database.
+ *
+ * `SessionTree` waits for the identity mirror and hands the database to `LocalSessionUser`;
+ * neither exists here (S4 of the local-db-free mode), so the gate opens immediately.
+ */
+function SessionTreeNoLocalDb() {
+  return (
+    <View style={styles.appRoot}>
+      <SessionGate />
+      <SignOutIncompleteNotice />
+    </View>
+  );
+}
+
 function SessionTree() {
   const db = useSQLiteContext();
   const { user } = useSession();
@@ -422,7 +411,13 @@ function LocaleLoadingScreen() {
 function LocaleGate() {
   const { isHydrated } = useLocale();
 
-  return isHydrated ? <SessionTree /> : <LocaleLoadingScreen />;
+  if (!isHydrated) {
+    return <LocaleLoadingScreen />;
+  }
+
+  // Without a database there is no identity mirror to wait for, and nothing that could
+  // write one: the tree opens straight away.
+  return isLocalDbDisabled() ? <SessionTreeNoLocalDb /> : <SessionTree />;
 }
 
 /**

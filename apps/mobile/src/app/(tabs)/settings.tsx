@@ -15,6 +15,7 @@ import { useSession } from "@/context/session-context";
 import { runSignOutSequence } from "@/features/auth/sign-out";
 import { LOCALES, type Locale } from "@/i18n/locale";
 import { resetDatabase } from "@/infrastructure/persistence/database";
+import { isLocalDbDisabled } from "@/infrastructure/persistence/local-db-mode";
 import {
   colors,
   fontSizes,
@@ -26,8 +27,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useSQLiteContext } from "expo-sqlite";
-import { useState } from "react";
+import { useSQLiteContext, type SQLiteDatabase } from "expo-sqlite";
+import { useEffect, useState } from "react";
 import { Alert, Platform, StyleSheet, View } from "react-native";
 
 // Only import @expo/ui on platforms that fully support it without Compose SlotView crashes
@@ -88,8 +89,31 @@ const LANGUAGES: { id: Locale; label: string }[] = LOCALES.map((id) => ({
  * refuses a press while it is. A second press would ask the service a second time and drop the
  * query cache a second time, and its outcome would race the one the first press is waiting for.
  */
-function SettingsScreen() {
+/**
+ * The one thing on this screen that needs the local database.
+ *
+ * A tab running without it (`local-db-mode.ts`) still shows Perfil — a producer's bar has
+ * only three destinations and this is one — so the database is resolved by this child and
+ * not by the screen: outside the provider `useSQLiteContext` throws.
+ */
+function DatabaseHandleBridge({
+  onReady,
+}: {
+  onReady: (db: SQLiteDatabase) => void;
+}) {
   const db = useSQLiteContext();
+
+  useEffect(() => {
+    onReady(db);
+  }, [db, onReady]);
+
+  return null;
+}
+
+function SettingsScreen() {
+  // Null in a tab without the local database, which is why the reset action disappears
+  // there: there is nothing local to erase.
+  const [db, setDb] = useState<SQLiteDatabase | null>(null);
   const queryClient = useQueryClient();
   const router = useRouter();
   const { user, signOut, isSigningOut: isSignOutInFlight } = useSession();
@@ -183,6 +207,10 @@ function SettingsScreen() {
     isSigningOut || isSignOutInFlight ? "Signing out…" : "Sign out";
 
   const handleResetDatabase = () => {
+    if (!db) {
+      return;
+    }
+
     const executeReset = async () => {
       try {
         setIsResetting(true);
@@ -237,6 +265,10 @@ function SettingsScreen() {
   if (Platform.OS !== "android") {
     return (
       <ScreenContainer.Tab>
+        {/* The bridge is mounted in *both* branches: it was inside the Android return, so
+            `db` stayed null on web and iOS and the reset control disappeared from every
+            normal tab there (independent verification, blocker). */}
+        {isLocalDbDisabled() ? null : <DatabaseHandleBridge onReady={setDb} />}
         <Host style={{ flex: 1 }}>
           <FieldGroup>
             {/* Account Section: the session, not a device-local profile switcher */}
@@ -311,19 +343,35 @@ function SettingsScreen() {
                   />
                 }
                 trailing={
-                  <ExpoPicker
-                    selectedValue={locale}
-                    onValueChange={(val) => void setLocale(val as Locale)}
-                    appearance="menu"
-                  >
-                    {LANGUAGES.map((language) => (
-                      <ExpoPicker.Item
-                        key={language.id}
-                        label={language.label}
-                        value={language.id}
-                      />
-                    ))}
-                  </ExpoPicker>
+                  // The choice is stored with `expo-sqlite/kv-store`, whose own database
+                  // cannot be opened in a tab that gave the local database up, so the
+                  // control is not offered there instead of promising a preference that
+                  // would not survive the next launch.
+                  isLocalDbDisabled() ? (
+                    <ThemedText variant="body" color={colors.secondaryLabel}>
+                      {LANGUAGES.find((language) => language.id === locale)
+                        ?.label ?? locale}
+                    </ThemedText>
+                  ) : (
+                    <ExpoPicker
+                      selectedValue={locale}
+                      onValueChange={(val) => void setLocale(val as Locale)}
+                      appearance="menu"
+                    >
+                      {LANGUAGES.map((language) => (
+                        <ExpoPicker.Item
+                          key={language.id}
+                          label={language.label}
+                          value={language.id}
+                        />
+                      ))}
+                    </ExpoPicker>
+                  )
+                }
+                supportingText={
+                  isLocalDbDisabled()
+                    ? "This tab runs without local storage, so the language cannot be changed here."
+                    : undefined
                 }
               >
                 Language
@@ -421,20 +469,22 @@ function SettingsScreen() {
             </FieldGroup.Section>
 
             {/* Database & Storage */}
-            <FieldGroup.Section title="Database & Storage">
-              <ListItem
-                leading={
-                  <Image
-                    source="sf:trash.fill"
-                    style={[styles.icon, { tintColor: colors.systemRed }]}
-                  />
-                }
-                supportingText="Erases all local data and restores default seed data"
-                onPress={handleResetDatabase}
-              >
-                Reset Local Database
-              </ListItem>
-            </FieldGroup.Section>
+            {db ? (
+              <FieldGroup.Section title="Database & Storage">
+                <ListItem
+                  leading={
+                    <Image
+                      source="sf:trash.fill"
+                      style={[styles.icon, { tintColor: colors.systemRed }]}
+                    />
+                  }
+                  supportingText="Erases all local data and restores default seed data"
+                  onPress={handleResetDatabase}
+                >
+                  Reset Local Database
+                </ListItem>
+              </FieldGroup.Section>
+            ) : null}
           </FieldGroup>
 
           {/* Native BottomSheet for About Modal */}
@@ -464,6 +514,7 @@ function SettingsScreen() {
   // -------------------------------------------------------------------------
   return (
     <ScreenContainer.Scroll>
+      {isLocalDbDisabled() ? null : <DatabaseHandleBridge onReady={setDb} />}
       {/* 1. Account Section */}
       <View style={styles.section}>
         <ThemedText
@@ -666,30 +717,32 @@ function SettingsScreen() {
       </NativeFieldGroup.Section>
 
       {/* 5. Database & Storage */}
-      <NativeFieldGroup.Section
-        title="Database & Storage"
-        style={styles.section}
-      >
-        <NativeListItem
-          leading={
-            <Image
-              source="sf:trash.fill"
-              style={[styles.rowIcon, { tintColor: colors.systemRed }]}
-            />
-          }
-          supportingText="Erases all local data and restores default seeds"
-          trailing={
-            <ChipButton
-              title={isResetting ? "Resetting..." : "Reset"}
-              variant="destructive"
-              disabled={isResetting}
-              onPress={handleResetDatabase}
-            />
-          }
+      {db ? (
+        <NativeFieldGroup.Section
+          title="Database & Storage"
+          style={styles.section}
         >
-          Reset Local Database
-        </NativeListItem>
-      </NativeFieldGroup.Section>
+          <NativeListItem
+            leading={
+              <Image
+                source="sf:trash.fill"
+                style={[styles.rowIcon, { tintColor: colors.systemRed }]}
+              />
+            }
+            supportingText="Erases all local data and restores default seeds"
+            trailing={
+              <ChipButton
+                title={isResetting ? "Resetting..." : "Reset"}
+                variant="destructive"
+                disabled={isResetting}
+                onPress={handleResetDatabase}
+              />
+            }
+          >
+            Reset Local Database
+          </NativeListItem>
+        </NativeFieldGroup.Section>
+      ) : null}
 
       {/* Modal for About (Android / Web) */}
       <AppBottomSheetModal.Scroll
@@ -813,10 +866,12 @@ const styles = StyleSheet.create({
 });
 
 /**
- * The tab's route: this screen opens the local database to reset it.
+ * The tab's route: this screen offers the local database's reset, when there is one.
  *
- * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
- * is no tree left that could render it without a database (T5).
+ * It renders in both worlds now: with the provider it resolves the handle through
+ * `DatabaseHandleBridge` and offers the reset, and in a tab that gave the database up
+ * (`local-db-mode.ts`) the bridge is not mounted, so the control is absent instead of
+ * throwing (S7).
  */
 export default function SettingsRoute() {
   return <SettingsScreen />;
