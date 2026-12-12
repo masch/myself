@@ -265,6 +265,10 @@ function SettingsScreen() {
   if (Platform.OS !== "android") {
     return (
       <ScreenContainer.Tab>
+        {/* The bridge is mounted in *both* branches: it was inside the Android return, so
+            `db` stayed null on web and iOS and the reset control disappeared from every
+            normal tab there (independent verification, blocker). */}
+        {isLocalDbDisabled() ? null : <DatabaseHandleBridge onReady={setDb} />}
         <Host style={{ flex: 1 }}>
           <FieldGroup>
             {/* Account Section: the session, not a device-local profile switcher */}
@@ -862,10 +866,12 @@ const styles = StyleSheet.create({
 });
 
 /**
- * The tab's route: this screen opens the local database to reset it.
+ * The tab's route: this screen offers the local database's reset, when there is one.
  *
- * The screen is rendered directly: every route is reached beneath `DatabaseGate`, so there
- * is no tree left that could render it without a database (T5).
+ * It renders in both worlds now: with the provider it resolves the handle through
+ * `DatabaseHandleBridge` and offers the reset, and in a tab that gave the database up
+ * (`local-db-mode.ts`) the bridge is not mounted, so the control is absent instead of
+ * throwing (S7).
  */
 export default function SettingsRoute() {
   return <SettingsScreen />;

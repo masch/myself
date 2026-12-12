@@ -56,6 +56,15 @@ test.describe("E2E web tab without the local database", () => {
       timeout: 15000,
     });
 
+    // The control exists in a normal tab, which is what makes its absence in the free one
+    // mean something: the bridge has to be mounted in every branch of the screen, not only
+    // the Android one (independent verification, blocker).
+    await owner.getByRole("tab", { name: "Perfil" }).click();
+    await expect(owner.getByText("Reset Local Database")).toBeVisible({
+      timeout: 15000,
+    });
+    await owner.getByRole("tab", { name: "Feria" }).click();
+
     // The owner was not disturbed: it still has its tab.
     await expect(owner.getByTestId(GONDOLA)).toBeVisible();
     await expect(owner.getByTestId(IN_USE_SCREEN)).toHaveCount(0);

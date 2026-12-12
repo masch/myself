@@ -78,9 +78,9 @@ const PERSISTED_DATABASE_NAME = "myself.db";
 /**
  * Opens the persisted database and renders the app once it is ready.
  *
- * A web second tab cannot own the database, and that failure used to reach the
- * router error boundary as a crash. It becomes this explanation instead, with a
- * retry; every other open failure keeps going to the error boundary.
+ * A web second tab cannot own the database. The conflict no longer becomes an explanation:
+ * this tab gives the database up and opens the destination that does not need it
+ * (`local-db-mode.ts`). Every other open failure still reaches the error boundary.
  */
 function DatabaseGate() {
   const handleOpenError = useCallback((error: Error) => {
@@ -347,7 +347,7 @@ function SessionGate() {
  * The signed-in tree of a tab that runs without the local database.
  *
  * `SessionTree` waits for the identity mirror and hands the database to `LocalSessionUser`;
- * neither exists here (S11 of the local-db-free mode), so the gate opens immediately.
+ * neither exists here (S4 of the local-db-free mode), so the gate opens immediately.
  */
 function SessionTreeNoLocalDb() {
   return (
