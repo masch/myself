@@ -38,19 +38,32 @@ export function isLocalDbDisabled(): boolean {
     if (window.sessionStorage.getItem(DISABLED_KEY) === "1") {
       return true;
     }
-
-    const params = new URLSearchParams(window.location.search);
-    if (params.get(DISABLED_PARAM) !== "1") {
-      return false;
-    }
-
-    window.sessionStorage.setItem(DISABLED_KEY, "1");
-    return true;
   } catch {
-    // Storage blocked: the tab behaves like a normal one and meets the explanation screen,
-    // which is the behaviour it had before this mode existed.
+    // Storage blocked: the address itself still decides, below.
+  }
+
+  // The address is the authority, not the storage. If a blocked or partitioned storage made
+  // this read "not free", the gate would open the database again, fail, mark and replace —
+  // a reload loop with no way out. So the parameter wins even when it cannot be persisted.
+  let requested = false;
+  try {
+    requested =
+      new URLSearchParams(window.location.search).get(DISABLED_PARAM) === "1";
+  } catch {
+    requested = false;
+  }
+
+  if (!requested) {
     return false;
   }
+
+  try {
+    window.sessionStorage.setItem(DISABLED_KEY, "1");
+  } catch {
+    // The document stays free either way; only the next reload loses the memory.
+  }
+
+  return true;
 }
 
 /**

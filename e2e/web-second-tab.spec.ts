@@ -75,4 +75,36 @@ test.describe("E2E web second tab", () => {
     await first.close();
     await second.close();
   });
+  test("degrades even when storage cannot remember the decision", async ({
+    context,
+  }) => {
+    test.setTimeout(180000);
+
+    const first = await context.newPage();
+    await signInAsAdmin(first);
+    await first.goto("/");
+    await expect(first.getByRole("button", { name: HOME_MARKER })).toBeVisible({
+      timeout: 30000,
+    });
+
+    // Storage blocked or partitioned: the tab cannot remember that it gave the database
+    // up, so the address has to be the authority. Without that, the reload would open the
+    // database again, fail, and replace itself forever (review finding R4-1).
+    const second = await context.newPage();
+    await second.addInitScript(() => {
+      Object.defineProperty(window, "sessionStorage", {
+        configurable: true,
+        get() {
+          throw new Error("storage is blocked");
+        },
+      });
+    });
+
+    await second.goto("/");
+    await expect(second.getByTestId(GONDOLA)).toBeVisible({ timeout: 60000 });
+    await expect(second.getByText("Something went wrong")).toHaveCount(0);
+
+    await first.close();
+    await second.close();
+  });
 });
