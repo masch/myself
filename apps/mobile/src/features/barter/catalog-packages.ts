@@ -274,13 +274,13 @@ export function formatCatalogSize(
 
 /**
  * How much of the product a package hands over, in the unit a producer reads:
- * `2,26 kg` of cheese, `3 litros` of vermouth, `7 unidades` of tintura.
+ * `2 kg` of cheese, `3 litros` of vermouth, `7 unidades` de tintura.
  *
- * Same vocabulary as `formatCatalogSize`, one step further: a quantity below one
- * whole unit is spelled in grams or millilitres (`480 g`), and the decimal is the
- * Spanish comma. The measured families keep two decimals, so the disclosed
- * number is what the screen can carry — `2,2565` kg is printed as `2,26 kg` — and
- * no printed row ever publishes a floating-point tail or a machine-format period.
+ * Same vocabulary as `formatCatalogSize`, one step further: the screen speaks in
+ * whole units, and a quantity below one whole unit is spelled in grams or
+ * millilitres (`480 g`). This is display only — the derived catalog keeps the
+ * exact quantity so the package still accounts for the value it trades — and no
+ * printed row ever publishes a floating-point tail or a machine-format period.
  */
 export function formatCatalogQuantity(
   quantity: number,
@@ -298,11 +298,9 @@ export function formatCatalogQuantity(
     return `${small} ${measure === "kg" ? "g" : "ml"}`;
   }
 
-  const rounded = Math.round(quantity * 100) / 100;
+  const rounded = Math.round(quantity);
   const noun = measure === "kg" ? "kg" : "litro";
-  return `${formatNumber(rounded)} ${noun}${
-    noun === "kg" || rounded === 1 ? "" : "s"
-  }`;
+  return `${rounded} ${noun}${noun === "kg" || rounded === 1 ? "" : "s"}`;
 }
 
 /**

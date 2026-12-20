@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const DEFAULT_PAP_VALUE_ARS = 50000;
+export const DEFAULT_PAP_VALUE_ARS = 150000;
 
 /**
  * How the unit of exchange is written everywhere a person reads it.

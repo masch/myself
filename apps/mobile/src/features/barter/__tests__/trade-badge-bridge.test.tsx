@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import React from "react";
 import { PRODUCER_ROLE, USER_ROLE, type TradeMatch } from "@myself/shared";
 import { createHookHarness } from "@/context/__tests__/hook-harness";
-import { SessionProvider } from "@/context/session-context";
 import type {
   SessionService,
   SessionUser,
@@ -43,6 +42,16 @@ mock.module("../use-barter", () => ({
   },
 }));
 
+mock.module("@/infrastructure/auth/session-service-instance", () => ({
+  sessionService: {
+    signIn: async () => null,
+    signUp: async () => null,
+    signOut: async () => {},
+    restore: async () => ({ status: "unauthenticated" }),
+  },
+}));
+
+const { SessionProvider } = await import("@/context/session-context");
 const { TradeBadgeBridge } = await import("../trade-badge-bridge");
 
 /** The session the provider restores, holding the role the case needs. */

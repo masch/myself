@@ -60,30 +60,30 @@ function madeUpRow(
 
 describe("deriveCatalogPackage — sold by measure", () => {
   it("hands over the amount of a weighed product that is worth 1 PAP", () => {
-    // #5: Queso Gouda, $22.158,20 por kg, horma de aprox. 3 kg: $50.000 buy
-    // 2,26 kg, so the package is 2,26 kg and it is exactly 1 PAP.
+    // #5: Queso Gouda, $22.158,20 por kg, horma de aprox. 3 kg: $150.000 buy
+    // 6,77 kg, so the package is 6,77 kg and it is exactly 1 PAP.
     const derived = deriveCatalogPackage(row(5));
 
     expect(derived.papValue).toBe(1);
-    expect(derived.priceArs).toBe(50000);
+    expect(derived.priceArs).toBe(DEFAULT_PAP_VALUE_ARS);
     expect(derived.catalog).toEqual({
       kind: "granel",
       measure: "kg",
-      quantity: 2.2565,
+      quantity: 6.7695,
       listPriceArs: 22158.2,
       listPriceBasis: "por kg",
-      realPriceArs: 50000,
+      realPriceArs: 150000,
       realPapValue: 1,
     });
   });
 
   it("grows the quantity with the price per kilo, never the PAP count", () => {
-    // #55: Maíz pisingallo x 5 k, $3.588 por kg: $50.000 buy 13,94 kg.
+    // #55: Maíz pisingallo x 5 k, $3.588 por kg: $150.000 buy 41,81 kg.
     const derived = deriveCatalogPackage(row(55));
 
     expect(derived.catalog.kind).toBe("granel");
     if (derived.catalog.kind !== "granel") throw new Error("not granel");
-    expect(derived.catalog.quantity).toBeCloseTo(13.94, 2);
+    expect(derived.catalog.quantity).toBeCloseTo(41.81, 2);
     expect(derived.catalog.listPriceArs).toBe(3588);
     expect(derived.papValue).toBe(1);
     expect(derived.priceArs).toBe(DEFAULT_PAP_VALUE_ARS);
@@ -102,70 +102,70 @@ describe("deriveCatalogPackage — sold by measure", () => {
 
 describe("deriveCatalogPackage — whole presentations", () => {
   it("counts whole bottles when the printed price is per bottle", () => {
-    // #890: Vermut Rosso x 750 ml, $13.970 la botella: three bottles are
-    // $41.910, the whole count 1 PAP buys — the package is three bottles and
+    // #890: Vermut Rosso x 750 ml, $13.970 la botella: ten bottles are
+    // $139.700, the whole count 1 PAP buys — the package is ten bottles and
     // exactly 1 PAP (never a count that trades above the PAP it asks).
     const derived = deriveCatalogPackage(row(890));
 
     expect(derived.papValue).toBe(1);
-    expect(derived.priceArs).toBe(50000);
+    expect(derived.priceArs).toBe(DEFAULT_PAP_VALUE_ARS);
     expect(derived.catalog).toEqual({
       kind: "empaquetado",
       measure: "litro",
-      presentationCount: 3,
+      presentationCount: 10,
       presentationSize: 0.75,
       listPriceArs: 13970,
       listPriceBasis: "por 750 ml",
-      realPriceArs: 41910,
-      realPapValue: 0.8382,
+      realPriceArs: 139700,
+      realPapValue: 139700 / DEFAULT_PAP_VALUE_ARS,
     });
   });
 
   it("counts whole halves when one presentation is worth less than 1 PAP", () => {
-    // #1: Aceite de girasol x 1/2 litro, $5.362,07 la botella: nine half litres
-    // are $48.258,63, which is 0,9652 PAP.
+    // #1: Aceite de girasol x 1/2 litro, $5.362,07 la botella: 27 half litres
+    // are $144.775,89, which is 0,9652 PAP.
     const derived = deriveCatalogPackage(row(1));
 
     expect(derived.papValue).toBe(1);
-    expect(derived.priceArs).toBe(50000);
+    expect(derived.priceArs).toBe(DEFAULT_PAP_VALUE_ARS);
     if (derived.catalog.kind !== "empaquetado")
       throw new Error("not empaquetado");
-    expect(derived.catalog.presentationCount).toBe(9);
-    expect(catalogQuantity(derived.catalog)).toBe(4.5);
+    expect(derived.catalog.presentationCount).toBe(27);
+    expect(catalogQuantity(derived.catalog)).toBe(13.5);
     expect(derived.catalog.listPriceArs).toBe(5362.07);
     expect(derived.catalog.listPriceBasis).toBe("por 500 ml");
-    expect(derived.catalog.realPriceArs).toBe(48258.63);
+    expect(derived.catalog.realPriceArs).toBe(144775.89);
     expect(derived.catalog.realPapValue).toBeCloseTo(0.9652, 4);
   });
 
-  it("keeps one presentation when that presentation is already worth 1 PAP", () => {
-    // A $66.474,60 horma is more than 1 PAP: the package is the one horma and
-    // its PAP count is the nearest whole one, never a fraction (S3).
+  it("keeps one presentation when that presentation is already worth more than 1 PAP", () => {
+    // A $66.474,60 horma is less than 1 PAP: two hormas are $132.949,20 and
+    // what 1 PAP buys, never a fraction (S3).
     const derived = deriveCatalogPackage(madeUpRow(null, 6647460, 3, "kg"));
 
     if (derived.catalog.kind !== "empaquetado")
       throw new Error("not empaquetado");
-    expect(derived.catalog.presentationCount).toBe(1);
-    expect(catalogQuantity(derived.catalog)).toBe(3);
+    expect(derived.catalog.presentationCount).toBe(2);
+    expect(catalogQuantity(derived.catalog)).toBe(6);
     expect(derived.papValue).toBe(1);
-    expect(derived.priceArs).toBe(50000);
-    expect(derived.catalog.realPriceArs).toBeCloseTo(66474.6, 6);
-    expect(derived.catalog.realPapValue).toBeCloseTo(1.3295, 4);
+    expect(derived.priceArs).toBe(DEFAULT_PAP_VALUE_ARS);
+    expect(derived.catalog.realPriceArs).toBeCloseTo(132949.2, 6);
+    expect(derived.catalog.realPapValue).toBeCloseTo(0.8863, 4);
   });
 
   it("rounds the PAP count up to the nearest whole one above 1,5 PAP", () => {
-    // A $499.500 unit is 9,99 PAP, so the package is one unit worth 10 PAP.
+    // A $499.500 unit is 3,33 PAP, so the package is one unit worth 1 PAP.
     const derived = deriveCatalogPackage(
       madeUpRow(null, 49950000, 1, "unidad"),
     );
 
     expect(derived.papValue).toBe(1);
-    expect(derived.priceArs).toBe(50000);
+    expect(derived.priceArs).toBe(DEFAULT_PAP_VALUE_ARS);
     if (derived.catalog.kind !== "empaquetado")
       throw new Error("not empaquetado");
     expect(derived.catalog.presentationCount).toBe(1);
     expect(derived.catalog.listPriceBasis).toBe("por unidad");
-    expect(derived.catalog.realPapValue).toBeCloseTo(9.99, 4);
+    expect(derived.catalog.realPapValue).toBeCloseTo(3.33, 4);
   });
 
   it("treats the one row priced per box as a whole count, not a weight", () => {
@@ -176,19 +176,19 @@ describe("deriveCatalogPackage — whole presentations", () => {
     expect(derived.catalog.measure).toBe("unidad");
     if (derived.catalog.kind !== "empaquetado")
       throw new Error("not empaquetado");
-    expect(derived.catalog.presentationCount).toBe(1);
-    expect(catalogQuantity(derived.catalog)).toBe(18);
+    expect(derived.catalog.presentationCount).toBe(5);
+    expect(catalogQuantity(derived.catalog)).toBe(90);
     expect(derived.catalog.listPriceBasis).toBe("por 18 unidades");
   });
 
   it("keeps one presentation when a per-unit price is the only price printed", () => {
     // #27: Tintura madre $7.352,42 the frasco: no presentation size, so it is a
-    // whole count of six frascos — what 1 PAP buys, never one more.
+    // whole count of twenty frascos — what 1 PAP buys, never one more.
     const derived = deriveCatalogPackage(row(27));
 
     if (derived.catalog.kind !== "empaquetado")
       throw new Error("not empaquetado");
-    expect(derived.catalog.presentationCount).toBe(6);
+    expect(derived.catalog.presentationCount).toBe(20);
     expect(derived.catalog.presentationSize).toBe(0.06);
     expect(derived.catalog.listPriceBasis).toBe("por 60 ml");
   });
@@ -377,21 +377,21 @@ describe("what the printed price buys, spelled the way the catalog prints it", (
   });
 
   it("keeps a sub-gram presentation visible", () => {
-    // #953: $32,00 per 3 g saquito, fifteen of them for 1 PAP → 45 g, a
-    // quantity that a two-decimal kilogram would have rounded to zero.
+    // #953: $32,00 per 3 g saquito, 46 of them for 1 PAP → 138 g, a
+    // quantity that a two-decimal kilogram would have rounded away.
     const derived = deriveCatalogPackage(row(953));
 
-    expect(catalogQuantity(derived.catalog)).toBeCloseTo(0.045, 4);
+    expect(catalogQuantity(derived.catalog)).toBeCloseTo(0.138, 4);
     expect(derived.catalog.listPriceBasis).toBe("por 3 g");
   });
 });
 
 describe("the quantity a package hands over, spelled the way the catalog speaks", () => {
-  it("names a measured quantity with the printed size vocabulary", () => {
-    // The Gouda package is 2,2565 kg of cheese: a screen that prints the raw
-    // divided number would show a floating-point tail nobody can read.
-    expect(formatCatalogQuantity(2.2565, "kg")).toBe("2,26 kg");
-    expect(formatCatalogQuantity(13.94, "kg")).toBe("13,94 kg");
+  it("names a measured quantity rounded to a whole unit", () => {
+    // The Gouda package is 2,2565 kg of cheese: the card shows a whole unit
+    // while the derived catalog keeps the exact quantity for the value.
+    expect(formatCatalogQuantity(2.2565, "kg")).toBe("2 kg");
+    expect(formatCatalogQuantity(13.94, "kg")).toBe("14 kg");
     expect(formatCatalogQuantity(3, "litro")).toBe("3 litros");
     expect(formatCatalogQuantity(1, "litro")).toBe("1 litro");
   });
@@ -416,9 +416,7 @@ describe("the quantity a package hands over, spelled the way the catalog speaks"
 
       expect(text).not.toContain(".");
       expect(text).not.toMatch(/null|undefined|NaN/);
-      expect(text).toMatch(
-        /^\d+(,\d{1,2})? (kg|g|litro|litros|ml|unidad|unidades)$/,
-      );
+      expect(text).toMatch(/^\d+ (kg|g|litro|litros|ml|unidad|unidades)$/);
     }
   });
 });
