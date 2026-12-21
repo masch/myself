@@ -277,10 +277,12 @@ export function formatCatalogSize(
  * `2 kg` of cheese, `3 litros` of vermouth, `7 unidades` de tintura.
  *
  * Same vocabulary as `formatCatalogSize`, one step further: the screen speaks in
- * whole units, and a quantity below one whole unit is spelled in grams or
- * millilitres (`480 g`). This is display only — the derived catalog keeps the
- * exact quantity so the package still accounts for the value it trades — and no
- * printed row ever publishes a floating-point tail or a machine-format period.
+ * whole units. A quantity below one whole unit steps down to whole grams or
+ * millilitres (`480 g`) so a sub-kilo product never rounds away to `0 kg`; at
+ * or above one whole unit it rounds to the nearest whole kg/litro (`1.138 kg` →
+ * `1 kg`). This is display only — the derived catalog keeps the exact quantity
+ * so the package still accounts for the value it trades — and no printed row
+ * ever publishes a floating-point tail or a machine-format period.
  */
 export function formatCatalogQuantity(
   quantity: number,
@@ -292,7 +294,8 @@ export function formatCatalogQuantity(
   }
 
   // Below one whole unit the printed catalog speaks in grams and millilitres,
-  // which is also the only way a sub-kilo quantity stays readable.
+  // which is also the only way a sub-kilo quantity stays readable. At or above
+  // one whole unit the display rounds to the nearest whole kg/litro.
   const small = Math.round(quantity * 1000);
   if (small < 1000) {
     return `${small} ${measure === "kg" ? "g" : "ml"}`;

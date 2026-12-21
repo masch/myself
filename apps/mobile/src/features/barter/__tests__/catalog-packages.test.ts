@@ -138,9 +138,9 @@ describe("deriveCatalogPackage — whole presentations", () => {
     expect(derived.catalog.realPapValue).toBeCloseTo(0.9652, 4);
   });
 
-  it("keeps one presentation when that presentation is already worth more than 1 PAP", () => {
+  it("counts the whole presentations that fit under one PAP", () => {
     // A $66.474,60 horma is less than 1 PAP: two hormas are $132.949,20 and
-    // what 1 PAP buys, never a fraction (S3).
+    // what 1 PAP buys (0,8863 PAP), never a fraction (S3).
     const derived = deriveCatalogPackage(madeUpRow(null, 6647460, 3, "kg"));
 
     if (derived.catalog.kind !== "empaquetado")
@@ -153,8 +153,9 @@ describe("deriveCatalogPackage — whole presentations", () => {
     expect(derived.catalog.realPapValue).toBeCloseTo(0.8863, 4);
   });
 
-  it("rounds the PAP count up to the nearest whole one above 1,5 PAP", () => {
-    // A $499.500 unit is 3,33 PAP, so the package is one unit worth 1 PAP.
+  it("keeps one presentation when that presentation is already worth more than 1 PAP", () => {
+    // A $499.500 unit is 3,33 PAP: the package is the one unit and its real
+    // PAP value discloses the excess instead of inventing a fraction.
     const derived = deriveCatalogPackage(
       madeUpRow(null, 49950000, 1, "unidad"),
     );
@@ -392,6 +393,7 @@ describe("the quantity a package hands over, spelled the way the catalog speaks"
     // while the derived catalog keeps the exact quantity for the value.
     expect(formatCatalogQuantity(2.2565, "kg")).toBe("2 kg");
     expect(formatCatalogQuantity(13.94, "kg")).toBe("14 kg");
+    expect(formatCatalogQuantity(1.138, "kg")).toBe("1 kg");
     expect(formatCatalogQuantity(3, "litro")).toBe("3 litros");
     expect(formatCatalogQuantity(1, "litro")).toBe("1 litro");
   });
@@ -399,6 +401,7 @@ describe("the quantity a package hands over, spelled the way the catalog speaks"
   it("switches to grams and millilitres below one whole unit", () => {
     expect(formatCatalogQuantity(0.48, "kg")).toBe("480 g");
     expect(formatCatalogQuantity(0.048, "kg")).toBe("48 g");
+    expect(formatCatalogQuantity(0.886, "kg")).toBe("886 g");
     expect(formatCatalogQuantity(0.5, "litro")).toBe("500 ml");
   });
 

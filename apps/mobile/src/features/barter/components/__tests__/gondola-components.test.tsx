@@ -231,6 +231,10 @@ describe("ProductPackageCard leads with what one CHAMPA buys", () => {
     expect(html).not.toContain("1 CHAMPA =");
     expect(html).not.toContain("El catálogo");
     expect(html).not.toContain("Coincide exacto");
+    expect(html).toContain(FIXTURE_PACKAGES[0].title);
+    expect(
+      elementTag(html, `package-title-${FIXTURE_PACKAGES[0].id}`),
+    ).toContain("font-size:15px");
     expect(html).toContain("ENTREGÁS");
     expect(html).toContain("1 CHAMPA");
     expect(html).toContain("Proponer intercambio");
