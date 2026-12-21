@@ -65,6 +65,9 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
+      - name: Check Bun Pin
+        run: make check-bun check-bun-selftest
+
       - name: Cache Node Modules & Bun
         uses: actions/cache@v4
         with:

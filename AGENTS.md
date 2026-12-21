@@ -16,7 +16,7 @@ Never run `bun`, `npm`, or `npx` directly for tasks or verification. Always use 
 - `make check-tests`: unit and integration tests
 - `make check-types`: typecheck monorepo
 - `make check-lint`: lint monorepo
-- `make check-format`: verify prettier formatting
+- `make check-format`: verify formatting with `bun fmt` (Prettier-compatible)
 - `make check-e2e-web`: Playwright browser E2E tests
 - `make dev-web` | `make dev-mobile`: dev servers
 - Native deps only: `bunx expo install <package>`

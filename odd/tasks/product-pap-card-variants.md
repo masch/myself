@@ -97,9 +97,9 @@ arriba de 1 PAP`, `Coincide exacto con 1 PAP` — never as a bare `real 0,97 PAP
   `deriveCatalogPackage` instead of hand-written catalog objects, so a fixture cannot drift from
   the arithmetic the card actually reads: #1 aceite → `Queda $1.741 abajo de 1 PAP`
   (9 × $5.362,07 = $48.258,63 against $50.000), the 1-litre row → `$3.421 arriba`, #5 gouda →
-`Coincide exacto con 1 PAP`, #890 vermut → `$5.880 arriba`, #1141 horma (one presentation worth
+  `Coincide exacto con 1 PAP`, #890 vermut → `$5.880 arriba`, #1141 horma (one presentation worth
   more than 1 PAP) → `$16.475 arriba`. A closed pin asserts no adjustment string ever contains
-`real `, which is the defect this task removes.
+  `real `, which is the defect this task removes.
 - **TASK-2 / TASK-3** — `product-card-parts.tsx` (the facts both layouts share: state pills, the
   `ENTREGÁS N PAP` footer and the action), `product-package-card-hero.tsx`,
   `product-package-card-spec.tsx` and the dispatcher in `product-package-card.tsx`. The three

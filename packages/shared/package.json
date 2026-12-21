@@ -4,9 +4,9 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "test": "bun test",
-    "lint": "eslint ."
+    "lint": "bun lint --no-script"
   },
   "devDependencies": {
     "@types/bun": "^1.4.0",
