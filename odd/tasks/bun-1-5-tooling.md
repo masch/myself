@@ -38,4 +38,4 @@ Pin Bun from one source and upgrade to 1.5.0, then adopt its built-in formatter,
 - `make check` passes after commit.
 - Not adopted: `bun lint` for mobile (false positives on `bun:` builtins under `eslint-config-expo`); `bun fmt` was adopted despite the one Markdown indentation difference, which was applied to the task document.
 
-- **Completion & Delivery**: Complete on branch `main` with commits `98d2751` and the tooling-adoption commit; no push or pull request was made.
+- **Completion & Delivery**: Complete on branch `chore/bun-1-5-tooling` with commits `98d2751` and `f9134db`; no push or pull request was made.
