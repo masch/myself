@@ -23,6 +23,19 @@ make_bun() {
 	chmod +x "${1}/bun"
 }
 
+make_nobun_path() {
+	# A PATH with the shell utilities check-bun.sh needs and no bun, so the
+	# missing-Bun case does not depend on the host not having bun in /usr/bin.
+	local dir="${tmp}/nobin-bin" cmd target
+	mkdir -p "${dir}"
+	for cmd in env bash sh dirname grep sed head; do
+		target="$(command -v "${cmd}" 2>/dev/null || true)"
+		[ -n "${target}" ] && ln -sf "${target}" "${dir}/${cmd}"
+	done
+	rm -f "${dir}/bun"
+	printf '%s' "${dir}"
+}
+
 assert_ok() {
 	local name="${1}" out
 	shift
@@ -71,8 +84,9 @@ fi
 
 # Missing bun fails with the pinned version and install hint.
 make_repo "${tmp}/nobun" '{"packageManager":"bun@1.5.0"}'
+nobun_path="$(make_nobun_path)"
 assert_fail_with "missing bun fails actionably" "not installed.*1\.5\.0" \
-	env PATH="/usr/bin:/bin" "${tmp}/nobun/scripts/check-bun.sh"
+	env PATH="${nobun_path}" "${tmp}/nobun/scripts/check-bun.sh"
 
 # Missing packageManager field has its own diagnostic.
 make_repo "${tmp}/nopin" '{"name":"x"}'
