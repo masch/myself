@@ -137,13 +137,21 @@ check-e2e-web-headed: ## Run Playwright browser E2E tests with visible browser w
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
 	bunx playwright test --headed
 
+.PHONY: check-bun
+check-bun: ## Verify the installed Bun matches the packageManager pin in package.json
+	@./scripts/check-bun.sh
+
+.PHONY: check-bun-selftest
+check-bun-selftest: ## Verify the Bun pin check's pass/fail contract
+	@./scripts/check-bun-selftest.sh
+
 .PHONY: check-format
-check-format: ## Check code formatting using prettier
-	bun prettier --check .
+check-format: ## Check code formatting using bun fmt (Prettier-compatible)
+	bun fmt --check .
 
 .PHONY: check-format-staged
-check-format-staged: ## Check code formatting on staged files using prettier
-	@git diff --cached --name-only -z --diff-filter=d 2>/dev/null | xargs -0 -r bun prettier --check --ignore-unknown --
+check-format-staged: ## Check code formatting on staged files using bun fmt
+	@bun fmt --staged --check
 
 .PHONY: check-odd
 check-odd: ## Verify ODD task documents are closed (respects 'Status: open')
@@ -174,8 +182,30 @@ ci-weekly-deps: ## Run weekly dependencies update and open a pull request if cha
 check-static: check-lint check-types ## Run lint + typecheck
 
 .PHONY: check-affected
-check-affected: ## Run checks only on packages modified against origin/main
-	bun turbo run lint typecheck test --filter=...[origin/main]
+check-affected: ## Lint and typecheck packages modified against origin/main, then run only affected tests
+	bun turbo run lint typecheck --filter=...[origin/main]
+	@$(MAKE) -s check-tests-changed
+
+.PHONY: check-tests-changed
+check-tests-changed: ## Run only the tests affected by uncommitted changes in each workspace
+	@for dir in $(API_DIR) $(SHARED_DIR) $(MOBILE_DIR); do \
+		echo "== $$dir =="; \
+		(cd $$dir && bun test --changed) || exit 1; \
+	done
+
+.PHONY: check-types-incremental
+check-types-incremental: ## Incremental typecheck per workspace for the local/agent loop
+	@for dir in $(API_DIR) $(SHARED_DIR) $(MOBILE_DIR); do \
+		echo "== $$dir =="; \
+		(cd $$dir && bun run typecheck:incremental) || exit 1; \
+	done
+
+.PHONY: check-types-force
+check-types-force: ## Full typecheck per workspace and refresh the incremental cache
+	@for dir in $(API_DIR) $(SHARED_DIR) $(MOBILE_DIR); do \
+		echo "== $$dir =="; \
+		(cd $$dir && bun run typecheck:force) || exit 1; \
+	done
 
 .PHONY: check-api
 check-api: ## Run all checks for API workspace
@@ -190,7 +220,7 @@ check-shared: ## Run all checks for Shared workspace
 	bun turbo run lint typecheck test --filter=@myself/shared
 
 .PHONY: check
-check: check-format check-odd check-odd-doc check-expo-upgrade ## Run full quality check suite via unified Turborepo pipeline
+check: check-bun check-bun-selftest check-format check-odd check-odd-doc check-expo-upgrade ## Run full quality check suite via unified Turborepo pipeline
 	bun turbo run lint typecheck test
 	$(MAKE) check-doctor
 
@@ -213,12 +243,12 @@ precommit-logs: ## Show log outputs from the most recent pre-commit run
 # ── Correction Tasks (Fixes) ──────────────────
 
 .PHONY: fix-format
-fix-format: ## Format all files with prettier
+fix-format: ## Format all files with bun fmt
 	bun run format
 
 .PHONY: fix-format-staged
-fix-format-staged: ## Run prettier on staged files only
-	@git diff --cached --name-only -z --diff-filter=d 2>/dev/null | xargs -0 -r bun prettier --write --ignore-unknown --
+fix-format-staged: ## Format staged files only using bun fmt
+	@bun fmt --staged
 
 .PHONY: fix
 fix: fix-format ## Run all automated fixes

@@ -41,8 +41,6 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Setup Java SDK 17
         uses: actions/setup-java@v4
@@ -83,8 +81,6 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Cache Turborepo & Bun
         uses: actions/cache@v4
