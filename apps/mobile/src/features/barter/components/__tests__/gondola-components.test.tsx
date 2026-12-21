@@ -176,15 +176,21 @@ describe("Barter Gondola Component Logic", () => {
 });
 
 describe("ProductPackageCard leads with what one CHAMPA buys", () => {
-  it("puts the quantity a user gets for 1 CHAMPA in the largest type on the card", () => {
-    // #24: three half-kilo bags are 1,5 kg, which is $6.087 short of one CHAMPA.
-    // The defect this replaces: `x 1/2 kg` was the headline while `1,5 kg` sat in a
-    // caption, so nothing on the card answered the question it raises.
+  it("puts the quantity and the product name on one line at the same size", () => {
+    // #24: ten half-kilo bags are 5 kg, worth $146.375,60 — one CHAMPA buys ten.
+    // The card drops the `1 CHAMPA =` anchor and reads the quantity and the
+    // product name together, at the same size, on one line.
     const html = renderCard(catalogPackage("cat-24"));
 
-    expect(html).toContain("1,5 kg");
-    expect(html).toContain("1 CHAMPA =");
-    expect(html).toContain("Son 3 envases de 500 g.");
+    expect(html).not.toContain("1 CHAMPA =");
+    expect(html).toContain("5 kg");
+    const quantity = elementTag(html, "package-quantity-cat-24");
+    const title = elementTag(html, "package-title-cat-24");
+    expect(quantity).toContain("font-size:24px");
+    expect(title).toContain("font-size:24px");
+    expect(title).toContain("r-whiteSpace-");
+    expect(title).toContain("r-textOverflow-");
+    expect(html).toContain("Son 10 envases de 500 g.");
     expect(html).toContain("El catálogo los cobra a $14.637,56 por 500 g.");
     // Sealed presentations cannot land on 1 CHAMPA: the card states the facts and
     // stays silent about the rounding instead of billing an unavoidable gap.
@@ -197,12 +203,13 @@ describe("ProductPackageCard leads with what one CHAMPA buys", () => {
   });
 
   it("says a weighed package coincides exactly instead of naming a fraction", () => {
-    // #5: Gouda at $22.158,20 por kg — the package is 2,26 kg, exactly 1 CHAMPA.
-    // Every package now lands on 1 CHAMPA by construction, so no card states an
-    // adjustment at all: the quantity and the printed price carry the story.
+    // #5: Gouda at $22.158,20 por kg — the package derives 6,7695 kg, exactly
+    // 1 CHAMPA, and the card displays the whole unit. Every package now lands on
+    // 1 CHAMPA by construction, so no card states an adjustment at all: the
+    // quantity and the printed price carry the story.
     const html = renderCard(catalogPackage("cat-5"));
 
-    expect(html).toContain("2,26 kg");
+    expect(html).toContain("7 kg");
     expect(html).toContain("El catálogo lo cobra a $22.158,20 por kg.");
     expect(html).not.toContain("Coincide exacto");
     expect(html).not.toContain("Ajuste a 1 CHAMPA");
@@ -213,7 +220,7 @@ describe("ProductPackageCard leads with what one CHAMPA buys", () => {
     // The anchor is one fact for the whole gondola and it already renders once, in
     // the list header. Repeating it per card is what the user asked to remove: a
     // constant the eye learns to skip, in the row where the variable number lives.
-    expect(renderCard(catalogPackage("cat-24"))).not.toContain("50.000");
+    expect(renderCard(catalogPackage("cat-24"))).not.toContain("150.000");
   });
 
   it("renders a package that carries no catalog block", () => {
@@ -224,6 +231,10 @@ describe("ProductPackageCard leads with what one CHAMPA buys", () => {
     expect(html).not.toContain("1 CHAMPA =");
     expect(html).not.toContain("El catálogo");
     expect(html).not.toContain("Coincide exacto");
+    expect(html).toContain(FIXTURE_PACKAGES[0].title);
+    expect(
+      elementTag(html, `package-title-${FIXTURE_PACKAGES[0].id}`),
+    ).toContain("font-size:15px");
     expect(html).toContain("ENTREGÁS");
     expect(html).toContain("1 CHAMPA");
     expect(html).toContain("Proponer intercambio");
@@ -390,12 +401,12 @@ describe("GondolaFilterBar declares the applied producer filter once", () => {
 
 describe("PackageOfferOption tells the producer what it hands over", () => {
   it("shows the quantity on offer and stays silent on a sealed package's rounding", () => {
-    // #24: three half-kilo bags, sold by the sealed presentation — the modal
+    // #24: ten half-kilo bags, sold by the sealed presentation — the modal
     // used to print the rounding as a peso difference, which no sealed card
     // states anymore: one trade, one language.
     const html = renderOffer(catalogPackage("cat-24"));
 
-    expect(html).toContain("1,5 kg · 3 envases de 500 g");
+    expect(html).toContain("5 kg · 10 envases de 500 g");
     expect(html).not.toContain("de 1 CHAMPA");
     expect(html).not.toContain("real ");
   });

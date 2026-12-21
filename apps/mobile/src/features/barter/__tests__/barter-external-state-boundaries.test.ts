@@ -11,7 +11,7 @@
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
 
 import { CATALOG_STOCK_UNITS } from "../catalog-packages";
-import type { TradeMatch } from "@myself/shared";
+import { DEFAULT_PAP_VALUE_ARS, type TradeMatch } from "@myself/shared";
 import {
   createBarterStore,
   PRODUCER_IDS,
@@ -145,7 +145,7 @@ describe("external state: empty lists and rejected commands", () => {
     ).not.toThrow();
 
     expect(store.getState().packages).toEqual(packagesBefore);
-    expect(store.getState().papConfigArs).toBe(50000);
+    expect(store.getState().papConfigArs).toBe(DEFAULT_PAP_VALUE_ARS);
     expect(peer.posted).toHaveLength(0);
   });
 

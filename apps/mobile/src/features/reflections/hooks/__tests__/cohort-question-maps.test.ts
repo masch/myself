@@ -12,6 +12,15 @@ mock.module("expo-sqlite", () => ({
   useSQLiteContext: () => ({}),
 }));
 
+mock.module("@/infrastructure/auth/session-service-instance", () => ({
+  sessionService: {
+    signIn: async () => null,
+    signUp: async () => null,
+    signOut: async () => {},
+    restore: async () => ({ status: "unauthenticated" }),
+  },
+}));
+
 const { loadCohortQuestionMaps } = await import("../use-theme-cohort");
 
 const themeId = "e2000000-0000-4000-8000-000000000001" as EntityId;

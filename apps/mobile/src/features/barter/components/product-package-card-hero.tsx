@@ -1,8 +1,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Card, ThemedText } from "@/components";
-import { colors, fontWeights, letterSpacings, spacing } from "@/theme";
-import { EXCHANGE_UNIT } from "@myself/shared";
+import { colors, fontWeights, spacing } from "@/theme";
 import { catalogQuantity, formatCatalogQuantity } from "../catalog-packages";
 import { formatPrintedPrice, packagingLabel } from "../product-card-copy";
 import {
@@ -28,8 +27,10 @@ import {
  * said both were true (`9 envases de 500 ml` is how they are).
  *
  * Since the producer and its origin were highlighted, the card opens with that
- * block and the equivalence follows as an equation — `1 CHAMPA =` above
- * `4,5 litros` — instead of a quantity with a caption underneath it.
+ * block and the headline follows as one row — `32 kg Lenteja` — so the quantity
+ * and the product name share a larger size and line instead of stacking the
+ * retired `1 CHAMPA =` anchor above the name. The quantity goes first because
+ * the gondola compares what one CHAMPA buys before it names the product.
  */
 export function ProductPackageCardHero({
   packageItem,
@@ -46,27 +47,36 @@ export function ProductPackageCardHero({
       <PackageOrigin packageItem={packageItem} />
 
       {/* A package that predates the catalog block (a POC pack, an injected
-          state) has no equivalence to state: it still renders, led by its name. */}
+          state) has no quantity to state: it still renders, led by its name. */}
       {catalog ? (
-        <View style={styles.hero}>
-          <ThemedText variant="caption2" style={styles.equationAnchor}>
-            {`1 ${EXCHANGE_UNIT} =`}
-          </ThemedText>
+        <View style={styles.headlineRow}>
           <ThemedText
-            variant="largeTitle"
+            variant="title1"
             style={styles.quantity}
             testID={`package-quantity-${packageItem.id}`}
           >
             {formatCatalogQuantity(catalogQuantity(catalog), catalog.measure)}
           </ThemedText>
+          <ThemedText
+            variant="title1"
+            style={styles.title}
+            numberOfLines={1}
+            testID={`package-title-${packageItem.id}`}
+          >
+            {packageItem.title}
+          </ThemedText>
         </View>
-      ) : null}
-
-      <View style={styles.identity}>
-        <ThemedText variant="headline" style={styles.title}>
-          {packageItem.title}
-        </ThemedText>
-      </View>
+      ) : (
+        <View style={styles.identity}>
+          <ThemedText
+            variant="headline"
+            style={styles.title}
+            testID={`package-title-${packageItem.id}`}
+          >
+            {packageItem.title}
+          </ThemedText>
+        </View>
+      )}
 
       <PackageProducerFilter
         packageItem={packageItem}
@@ -101,23 +111,23 @@ export function ProductPackageCardHero({
 }
 
 const styles = StyleSheet.create({
-  hero: {
-    marginBottom: spacing.compact,
+  headlineRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
   },
   quantity: {
     color: colors.label,
     fontWeight: fontWeights.bold,
-  },
-  equationAnchor: {
-    color: colors.secondaryLabel,
-    fontWeight: fontWeights.semibold,
-    letterSpacing: letterSpacings.caption,
+    flexShrink: 0,
   },
   identity: {
     marginBottom: spacing.sm,
   },
   title: {
     color: colors.label,
+    flexShrink: 1,
   },
   truth: {
     marginBottom: spacing.sm,

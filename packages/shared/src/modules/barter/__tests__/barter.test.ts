@@ -88,18 +88,18 @@ describe("Barter Domain Models & Schemas", () => {
   });
 
   it("calculates PAP value accurately from ARS price and config", () => {
-    expect(calculatePapValue(50000, DEFAULT_PAP_VALUE_ARS)).toBe(1);
-    expect(calculatePapValue(100000, DEFAULT_PAP_VALUE_ARS)).toBe(2);
-    expect(calculatePapValue(150000, DEFAULT_PAP_VALUE_ARS)).toBe(3);
+    expect(calculatePapValue(150000, DEFAULT_PAP_VALUE_ARS)).toBe(1);
+    expect(calculatePapValue(300000, DEFAULT_PAP_VALUE_ARS)).toBe(2);
+    expect(calculatePapValue(450000, DEFAULT_PAP_VALUE_ARS)).toBe(3);
     expect(calculatePapValue(60000, 60000)).toBe(1);
   });
 
   it("rejects a price that is not an exact multiple of the PAP configuration", () => {
-    expect(() => calculatePapValue(25000, DEFAULT_PAP_VALUE_ARS)).toThrow(
-      "Price 25000 ARS is not an exact multiple of the CHAMPA configuration 50000 ARS",
-    );
     expect(() => calculatePapValue(75000, DEFAULT_PAP_VALUE_ARS)).toThrow(
-      "Price 75000 ARS is not an exact multiple of the CHAMPA configuration 50000 ARS",
+      "Price 75000 ARS is not an exact multiple of the CHAMPA configuration 150000 ARS",
+    );
+    expect(() => calculatePapValue(225000, DEFAULT_PAP_VALUE_ARS)).toThrow(
+      "Price 225000 ARS is not an exact multiple of the CHAMPA configuration 150000 ARS",
     );
   });
 
