@@ -137,6 +137,14 @@ check-e2e-web-headed: ## Run Playwright browser E2E tests with visible browser w
 	cd $(API_DIR) && TURSO_DATABASE_URL="file:test-e2e.db" bun run db:migrate
 	bunx playwright test --headed
 
+.PHONY: check-bun
+check-bun: ## Verify the installed Bun matches the packageManager pin in package.json
+	@./scripts/check-bun.sh
+
+.PHONY: check-bun-selftest
+check-bun-selftest: ## Verify the Bun pin check's pass/fail contract
+	@./scripts/check-bun-selftest.sh
+
 .PHONY: check-format
 check-format: ## Check code formatting using prettier
 	bun prettier --check .
@@ -190,7 +198,7 @@ check-shared: ## Run all checks for Shared workspace
 	bun turbo run lint typecheck test --filter=@myself/shared
 
 .PHONY: check
-check: check-format check-odd check-odd-doc check-expo-upgrade ## Run full quality check suite via unified Turborepo pipeline
+check: check-bun check-bun-selftest check-format check-odd check-odd-doc check-expo-upgrade ## Run full quality check suite via unified Turborepo pipeline
 	bun turbo run lint typecheck test
 	$(MAKE) check-doctor
 
