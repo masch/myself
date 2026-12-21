@@ -36,12 +36,11 @@ Pin Bun from one source and upgrade to 1.5.0, then adopt its built-in formatter,
 ## Verification
 
 - `make check-bun` passes with Bun 1.5.0; `make check-bun-selftest` passes all 8 cases and fails non-zero when a case is broken.
-- `make check-format` reports all 860 files formatted; `make check-tests-changed` runs `bun test --changed` per workspace.
+- `make check-format` reports all 861 files formatted; `make check-tests-changed` runs `bun test --changed` per workspace.
 - `make check-static`: lint 3/3 (api/shared on `bun lint --no-script`, mobile on `expo lint` with 0 errors, 8 pre-existing warnings), typecheck 3/3 on `bun check`.
 - `make check` passes after commit.
 - Not adopted: `bun lint` for mobile (false positives on `bun:` builtins under `eslint-config-expo`); `bun fmt` was adopted despite the one Markdown indentation difference, which was applied to the task document.
 - Local loop measured after the change: whole `make check-types-incremental` 666 ms first run, 25 ms unchanged and 76 ms after editing a mobile file; `make check-tests-changed` ~608 ms and `make check-affected` ~0.7 s warm vs 5.1 s for the old full mobile run; full `make check` still passes.
+- Mobile incremental/force typecheck guard: `expo customize tsconfig.json` only runs when the gitignored `expo-env.d.ts` or `.expo/types/router.d.ts` is missing, so a fresh checkout generates them and passes while the warm loop keeps the ~25-76 ms timings.
 
-- **Completion & Delivery**: Complete on branch `chore/bun-1-5-tooling` with commits `98d2751`, `f9134db`, and the local/agent-loop commit.
-
-- **Completion & Delivery**: Complete on branch `chore/bun-1-5-tooling` with commits `98d2751` and `f9134db`; no push or pull request was made.
+- **Completion & Delivery**: Complete on branch `chore/bun-1-5-tooling` tracking PR #202 with commits `98d2751`, `f9134db`, `983de58`, `cf5b732`, and the fresh-checkout guard commit; no merge was performed.
