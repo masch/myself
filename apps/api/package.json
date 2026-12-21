@@ -28,6 +28,8 @@
     "deploy": "wrangler deploy",
     "deploy:staging": "wrangler deploy --env staging",
     "typecheck": "bun check",
+    "typecheck:incremental": "bun check -i",
+    "typecheck:force": "bun check -i --force",
     "lint": "bun lint --no-script",
     "test": "ENVIRONMENT=\"test\" bun test",
     "test:e2e": "ENVIRONMENT=\"test\" bun test src/index.test.ts src/routes/__tests__/",

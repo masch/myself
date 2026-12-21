@@ -14,10 +14,21 @@ Never run `bun`, `npm`, or `npx` directly for tasks or verification. Always use 
 
 - `make check`: run before declaring tasks done (tests, types, lint)
 - `make check-tests`: unit and integration tests
-- `make check-types`: typecheck monorepo
+- `make check-types`: typecheck monorepo (full, same as CI)
 - `make check-lint`: lint monorepo
 - `make check-format`: verify formatting with `bun fmt` (Prettier-compatible)
 - `make check-e2e-web`: Playwright browser E2E tests
+
+### Local / agent loop
+
+While iterating, use the fast loop instead of the full suite:
+
+- `make check-types-incremental`: `bun check -i` per workspace, rechecking only what a change affects (cache in ignored `tsconfig.bun-check.tsbuildinfo`).
+- `make check-tests-changed`: `bun test --changed` per workspace, running only tests reached by changed files.
+- `make check-format-staged`: verify staged files with `bun fmt --staged --check` (the pre-commit hook also runs it and fixes/re-stages when needed).
+
+Before declaring a task done or pushing, run the full `make check`. After a broad refactor, a change to exports/globals/`tsconfig.json`, or a suspicious incremental result, run `make check-types-force` to check every file and refresh the cache. CI always runs the full `bun check`; incremental results are a local convenience only.
+
 - `make dev-web` | `make dev-mobile`: dev servers
 - Native deps only: `bunx expo install <package>`
 

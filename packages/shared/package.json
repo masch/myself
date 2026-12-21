@@ -5,6 +5,8 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "bun check",
+    "typecheck:incremental": "bun check -i",
+    "typecheck:force": "bun check -i --force",
     "test": "bun test",
     "lint": "bun lint --no-script"
   },

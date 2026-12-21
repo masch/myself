@@ -182,14 +182,29 @@ ci-weekly-deps: ## Run weekly dependencies update and open a pull request if cha
 check-static: check-lint check-types ## Run lint + typecheck
 
 .PHONY: check-affected
-check-affected: ## Run checks only on packages modified against origin/main
-	bun turbo run lint typecheck test --filter=...[origin/main]
+check-affected: ## Lint and typecheck packages modified against origin/main, then run only affected tests
+	bun turbo run lint typecheck --filter=...[origin/main]
+	@$(MAKE) -s check-tests-changed
 
 .PHONY: check-tests-changed
 check-tests-changed: ## Run only the tests affected by uncommitted changes in each workspace
 	@for dir in $(API_DIR) $(SHARED_DIR) $(MOBILE_DIR); do \
 		echo "== $$dir =="; \
 		(cd $$dir && bun test --changed) || exit 1; \
+	done
+
+.PHONY: check-types-incremental
+check-types-incremental: ## Incremental typecheck per workspace for the local/agent loop
+	@for dir in $(API_DIR) $(SHARED_DIR) $(MOBILE_DIR); do \
+		echo "== $$dir =="; \
+		(cd $$dir && bun run typecheck:incremental) || exit 1; \
+	done
+
+.PHONY: check-types-force
+check-types-force: ## Full typecheck per workspace and refresh the incremental cache
+	@for dir in $(API_DIR) $(SHARED_DIR) $(MOBILE_DIR); do \
+		echo "== $$dir =="; \
+		(cd $$dir && bun run typecheck:force) || exit 1; \
 	done
 
 .PHONY: check-api
